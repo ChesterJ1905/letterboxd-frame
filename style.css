@@ -1,37 +1,27 @@
+
 :root {
   --frame-background-1: #0b1117;
   --frame-background-2: #182d3d;
   --frame-text: #ffffff;
-  --frame-brightness: 1;
+  --frame-dim: 0;
 }
-
 
 * {
   box-sizing: border-box;
 }
 
-
 html,
 body {
   width: 100%;
   height: 100%;
-
   margin: 0;
-
   overflow: hidden;
 }
 
-
 body {
-  font-family:
-    Inter,
-    Arial,
-    Helvetica,
-    sans-serif;
-
-  background: #000;
+  font-family: Arial, Helvetica, sans-serif;
+  background: #0b1117;
 }
-
 
 button,
 input,
@@ -39,83 +29,50 @@ select {
   font: inherit;
 }
 
-
 #display {
   position: relative;
-
   width: 100vw;
   height: 100vh;
-
   overflow: hidden;
 
-  background:
-    linear-gradient(
-      135deg,
-      var(--frame-background-1),
-      var(--frame-background-2)
-    );
+  background: linear-gradient(
+    135deg,
+    var(--frame-background-1),
+    var(--frame-background-2)
+  );
 
-  color:
-    var(--frame-text);
-
-  filter:
-    brightness(
-      var(--frame-brightness)
-    );
-
+  color: var(--frame-text);
   user-select: none;
+  -webkit-user-select: none;
 }
 
+/* Lightweight brightness adjustment. */
 
-.background-image {
+#display::after {
+  content: "";
   position: absolute;
 
-  inset: -30px;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
 
-  background-position:
-    center;
+  background: #000;
+  opacity: var(--frame-dim);
 
-  background-size:
-    cover;
-
-  filter:
-    blur(30px)
-    saturate(.85);
-
-  opacity: .18;
-
-  transform:
-    scale(1.08);
+  z-index: 50;
+  pointer-events: none;
 }
 
+/* Disable expensive background rendering. */
 
+.background-image,
 .background-overlay {
-  position: absolute;
-
-  inset: 0;
-
-  background:
-    linear-gradient(
-      135deg,
-
-      color-mix(
-        in srgb,
-        var(--frame-background-1) 88%,
-        transparent
-      ),
-
-      color-mix(
-        in srgb,
-        var(--frame-background-2) 82%,
-        transparent
-      )
-    );
+  display: none !important;
 }
-
 
 #slideRoot {
   position: relative;
-
   z-index: 2;
 
   width: 100%;
@@ -124,6 +81,7 @@ select {
   pointer-events: none;
 }
 
+/* Movie slides */
 
 .movie-slide {
   width: 100%;
@@ -132,17 +90,15 @@ select {
   display: grid;
 
   grid-template-columns:
-    390px
+    34%
     minmax(0, 1fr);
 
-  gap: 58px;
+  grid-gap: 42px;
 
   align-items: center;
 
-  padding:
-    52px 72px;
+  padding: 45px 65px;
 }
-
 
 .poster-column {
   display: flex;
@@ -154,25 +110,22 @@ select {
   min-height: 0;
 }
 
-
 .poster {
-  width: 320px;
+  display: block;
+
+  width: 100%;
+  max-width: 320px;
+
   height: 480px;
+  max-height: 75vh;
 
   object-fit: contain;
 
-  border-radius: 18px;
+  border-radius: 14px;
 
   box-shadow:
-    0 26px 70px
-    rgba(
-      0,
-      0,
-      0,
-      .48
-    );
+    0 8px 18px rgba(0, 0, 0, .28);
 }
-
 
 .poster-empty {
   display: flex;
@@ -180,95 +133,30 @@ select {
   align-items: center;
   justify-content: center;
 
-  padding: 30px;
+  padding: 25px;
 
   text-align: center;
 
-  background:
-    rgba(
-      255,
-      255,
-      255,
-      .06
-    );
+  background: rgba(255, 255, 255, .06);
 
-  color:
-    var(--frame-text);
+  color: var(--frame-text);
 }
-
 
 .movie-info {
   min-width: 0;
-
-  color:
-    var(--frame-text);
+  color: var(--frame-text);
 }
 
-
 .eyebrow {
-  margin:
-    0 0 14px;
+  margin: 0 0 14px;
 
   font-size: 17px;
   font-weight: 800;
 
   letter-spacing: 4px;
 
-  opacity: .62;
+  opacity: .65;
 }
-
-
-.top100-rank-callout {
-  display: inline-flex;
-
-  align-items: center;
-
-  gap: 12px;
-
-  margin-bottom: 18px;
-
-  padding:
-    8px 14px;
-
-  border:
-    1px solid
-    color-mix(
-      in srgb,
-      var(--frame-text) 25%,
-      transparent
-    );
-
-  border-radius: 10px;
-
-  background:
-    color-mix(
-      in srgb,
-      var(--frame-text) 7%,
-      transparent
-    );
-
-  color:
-    var(--frame-text);
-}
-
-
-.top100-number {
-  font-size: 27px;
-  font-weight: 950;
-
-  line-height: 1;
-}
-
-
-.top100-rank-text {
-  font-size: 15px;
-  font-weight: 900;
-
-  letter-spacing: 2px;
-
-  opacity: .72;
-}
-
 
 .movie-title {
   margin: 0;
@@ -280,52 +168,45 @@ select {
     "Times New Roman",
     serif;
 
-  font-size:
-    clamp(
-      54px,
-      6vw,
-      88px
-    );
+  font-size: 65px;
+  font-size: clamp(42px, 5.5vw, 85px);
 
-  line-height: .96;
+  line-height: 1;
 
   letter-spacing: -2px;
 
-  color:
-    var(--frame-text);
-}
+  color: var(--frame-text);
 
+  overflow-wrap: break-word;
+}
 
 .movie-year {
-  margin-top: 16px;
+  margin-top: 15px;
 
-  font-size: 26px;
+  font-size: 25px;
   font-weight: 600;
 
-  opacity: .58;
+  opacity: .6;
 }
 
-
 .movie-rating {
-  margin-top: 20px;
+  margin-top: 18px;
 
   font-size: 29px;
 
   letter-spacing: 3px;
 }
 
-
 .movie-date {
   margin-top: 12px;
 
   font-size: 18px;
 
-  opacity: .62;
+  opacity: .65;
 }
 
-
 .movie-review {
-  margin-top: 28px;
+  margin-top: 24px;
 
   max-width: 700px;
   max-height: 190px;
@@ -341,12 +222,48 @@ select {
 
   line-height: 1.35;
 
-  color:
-    var(--frame-text);
+  color: var(--frame-text);
 
   opacity: .9;
 }
 
+/* Top 100 */
+
+.top100-rank-callout {
+  display: inline-flex;
+  align-items: center;
+
+  margin-bottom: 18px;
+  padding: 8px 14px;
+
+  border: 1px solid rgba(128, 128, 128, .35);
+
+  border-radius: 10px;
+
+  background: rgba(128, 128, 128, .1);
+
+  color: var(--frame-text);
+}
+
+.top100-number {
+  margin-right: 12px;
+
+  font-size: 27px;
+  font-weight: 900;
+
+  line-height: 1;
+}
+
+.top100-rank-text {
+  font-size: 15px;
+  font-weight: 900;
+
+  letter-spacing: 2px;
+
+  opacity: .72;
+}
+
+/* Facts */
 
 .facts-slide,
 .recent-slide,
@@ -355,85 +272,57 @@ select {
   width: 100%;
   height: 100%;
 
-  color:
-    var(--frame-text);
+  color: var(--frame-text);
 }
-
 
 .facts-slide {
   display: flex;
 
   flex-direction: column;
-
   justify-content: center;
 
-  padding:
-    62px 80px;
+  padding: 62px 80px;
 }
-
 
 .facts-heading,
 .recent-title {
-  margin:
-    0 0 34px;
+  margin: 0 0 34px;
 
   font-size: 19px;
   font-weight: 900;
 
   letter-spacing: 5px;
 
-  color:
-    var(--frame-text);
+  color: var(--frame-text);
 
   opacity: .7;
 }
 
-
 .facts-grid {
   display: grid;
 
-  grid-template-columns:
-    repeat(
-      4,
-      1fr
-    );
+  grid-template-columns: repeat(4, 1fr);
 
-  gap: 22px;
+  grid-gap: 22px;
 }
 
-
 .fact-card {
-  min-height: 250px;
+  min-height: 240px;
 
-  padding:
-    34px 24px;
+  padding: 30px 20px;
 
-  border:
-    1px solid
-    color-mix(
-      in srgb,
-      var(--frame-text) 18%,
-      transparent
-    );
-
-  border-radius: 22px;
+  border: 1px solid rgba(128, 128, 128, .3);
+  border-radius: 20px;
 
   display: flex;
 
   flex-direction: column;
-
   justify-content: center;
 
   text-align: center;
 
-  background:
-    color-mix(
-      in srgb,
-      var(--frame-text) 5%,
-      transparent
-    );
+  background: rgba(128, 128, 128, .07);
 }
-
 
 .fact-number {
   font-family:
@@ -441,11 +330,10 @@ select {
     "Times New Roman",
     serif;
 
-  font-size: 72px;
+  font-size: 66px;
 
   line-height: 1;
 }
-
 
 .fact-label {
   margin-top: 20px;
@@ -455,19 +343,17 @@ select {
 
   letter-spacing: 3px;
 
-  opacity: .58;
+  opacity: .6;
 }
 
+/* Recently watched */
 
 .recent-slide {
-  padding:
-    44px 58px;
+  padding: 44px 58px;
 
   display: flex;
-
   flex-direction: column;
 }
-
 
 .poster-grid {
   flex: 1;
@@ -476,21 +362,12 @@ select {
 
   display: grid;
 
-  grid-template-columns:
-    repeat(
-      6,
-      1fr
-    );
+  grid-template-columns: repeat(6, minmax(0, 1fr));
 
-  grid-template-rows:
-    repeat(
-      2,
-      1fr
-    );
+  grid-template-rows: repeat(2, minmax(0, 1fr));
 
-  gap: 16px;
+  grid-gap: 15px;
 }
-
 
 .grid-poster {
   width: 100%;
@@ -500,66 +377,44 @@ select {
 
   object-fit: contain;
 
-  border-radius: 12px;
-
-  background:
-    rgba(
-      0,
-      0,
-      0,
-      .08
-    );
-
-  box-shadow:
-    0 10px 28px
-    rgba(
-      0,
-      0,
-      0,
-      .34
-    );
+  border-radius: 9px;
 }
 
+/* Year recap */
 
 .year-slide {
-  padding:
-    28px 42px 30px;
+  padding: 28px 42px 30px;
 
   display: flex;
 
   flex-direction: column;
 }
 
-
 .year-heading {
   height: 78px;
 
-  flex:
-    0 0 78px;
+  flex: 0 0 78px;
 
   display: flex;
 
   align-items: baseline;
 
-  gap: 18px;
-
-  color:
-    var(--frame-text);
+  color: var(--frame-text);
 }
 
-
 .year-label {
+  margin-right: 18px;
+
   font-size: 15px;
   font-weight: 900;
 
   letter-spacing: 4px;
 
-  opacity: .58;
+  opacity: .6;
 }
 
-
 .year-number {
-  margin: 0;
+  margin: 0 18px 0 0;
 
   font-family:
     Georgia,
@@ -571,16 +426,14 @@ select {
   line-height: 1;
 }
 
-
 .year-subtitle {
   font-size: 14px;
   font-weight: 800;
 
   letter-spacing: 3px;
 
-  opacity: .64;
+  opacity: .65;
 }
-
 
 .year-poster-grid {
   flex: 1;
@@ -589,82 +442,43 @@ select {
 
   display: grid;
 
-  grid-template-columns:
-    repeat(
-      4,
-      minmax(
-        0,
-        1fr
-      )
-    );
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 
-  grid-template-rows:
-    repeat(
-      2,
-      minmax(
-        0,
-        1fr
-      )
-    );
+  grid-template-rows: repeat(2, minmax(0, 1fr));
 
-  gap:
-    14px 18px;
+  grid-gap: 14px 18px;
 }
-
 
 .year-movie {
   min-width: 0;
   min-height: 0;
 
   display: flex;
-
   flex-direction: column;
 
-  align-items: stretch;
-
-  color:
-    var(--frame-text);
+  color: var(--frame-text);
 }
-
 
 .year-poster-wrap {
   position: relative;
 
   width: 100%;
 
-  height:
-    calc(
-      100% - 32px
-    );
+  flex: 1;
 
   min-height: 0;
 
   overflow: hidden;
 
-  border-radius: 12px;
+  border-radius: 10px;
 
-  background:
-    color-mix(
-      in srgb,
-      var(--frame-text) 5%,
-      transparent
-    );
+  background: rgba(128, 128, 128, .06);
 
   display: flex;
 
   align-items: center;
   justify-content: center;
-
-  box-shadow:
-    0 10px 25px
-    rgba(
-      0,
-      0,
-      0,
-      .32
-    );
 }
-
 
 .year-poster {
   width: 100%;
@@ -673,12 +487,10 @@ select {
   display: block;
 
   object-fit: contain;
-
   object-position: center;
 
-  border-radius: 12px;
+  border-radius: 10px;
 }
-
 
 .year-poster-empty {
   display: flex;
@@ -690,12 +502,10 @@ select {
 
   text-align: center;
 
-  color:
-    var(--frame-text);
+  color: var(--frame-text);
 
   font-weight: 700;
 }
-
 
 .year-rank {
   position: absolute;
@@ -703,18 +513,11 @@ select {
   top: 8px;
   left: 8px;
 
-  padding:
-    5px 9px;
+  padding: 5px 9px;
 
   border-radius: 8px;
 
-  background:
-    rgba(
-      0,
-      0,
-      0,
-      .72
-    );
+  background: rgba(0, 0, 0, .72);
 
   color: #fff;
 
@@ -722,14 +525,14 @@ select {
   font-weight: 900;
 }
 
-
 .year-movie-title {
   height: 28px;
 
+  flex: 0 0 28px;
+
   padding-top: 7px;
 
-  color:
-    var(--frame-text);
+  color: var(--frame-text);
 
   font-size: 15px;
   font-weight: 800;
@@ -743,6 +546,7 @@ select {
   text-overflow: ellipsis;
 }
 
+/* Loading and empty states */
 
 .empty-slide {
   display: flex;
@@ -755,66 +559,60 @@ select {
   text-align: center;
 }
 
-
 .empty-slide h1 {
   font-family:
     Georgia,
     "Times New Roman",
     serif;
 
-  font-size: 52px;
+  font-size: 38px;
+
+  font-weight: 400;
 }
 
+/* Pause */
 
 .play-state-icon {
-  position: fixed;
+  position: absolute;
 
   z-index: 20;
 
   left: 50%;
   top: 50%;
 
-  transform:
-    translate(
-      -50%,
-      -50%
-    );
+  margin-left: -50px;
+  margin-top: -50px;
 
   width: 100px;
   height: 100px;
 
   border-radius: 50%;
 
-  display: grid;
+  display: flex;
 
-  place-items: center;
+  align-items: center;
+  justify-content: center;
 
-  background:
-    rgba(
-      0,
-      0,
-      0,
-      .66
-    );
+  background: rgba(0, 0, 0, .66);
 
   color: #fff;
 
   font-size: 42px;
 }
 
-
 .hidden {
   display: none !important;
 }
 
+/* Hidden settings button */
 
 #settingsHotspot {
-  position: fixed;
+  position: absolute;
 
-  z-index: 2147483000;
+  z-index: 100;
 
-  top: 30px;
-  left: 30px;
+  top: 0;
+  left: 0;
 
   width: 240px;
   height: 100px;
@@ -825,19 +623,20 @@ select {
 
   opacity: 0;
 
-  touch-action:
-    manipulation;
+  touch-action: manipulation;
 }
 
+/* Settings panel */
 
 .settings-panel {
-  position:
-    fixed !important;
+  position: fixed;
 
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
 
-  z-index:
-    2147483647;
+  z-index: 1000;
 
   display: flex;
 
@@ -846,65 +645,39 @@ select {
 
   padding: 30px;
 
-  background:
-    rgba(
-      0,
-      0,
-      0,
-      .78
-    );
+  background: rgba(0, 0, 0, .8);
 
   color: #fff;
 }
 
-
 .settings-panel.hidden {
-  display:
-    none !important;
+  display: none !important;
 }
 
-
 .settings-box {
-  width:
-    min(
-      760px,
-      94vw
-    );
+  width: 94%;
 
-  max-height:
-    92vh;
+  max-width: 760px;
+  max-height: 92vh;
 
-  overflow: auto;
+  overflow-y: auto;
 
   padding: 28px;
 
   border-radius: 20px;
 
-  background:
-    #111820;
+  background: #111820;
 
   box-shadow:
-    0 30px 90px
-    rgba(
-      0,
-      0,
-      0,
-      .6
-    );
+    0 8px 24px rgba(0, 0, 0, .35);
 }
-
 
 .settings-header {
   display: flex;
 
   align-items: center;
-
-  justify-content:
-    space-between;
-
-  gap: 20px;
+  justify-content: space-between;
 }
-
 
 .settings-header h2 {
   margin: 0;
@@ -912,23 +685,21 @@ select {
   font-size: 28px;
 }
 
-
 .close-button {
   width: 44px;
   height: 44px;
 
-  border: 0;
+  margin-left: 20px;
 
+  border: 0;
   border-radius: 12px;
 
-  background:
-    #222c36;
+  background: #222c36;
 
   color: #fff;
 
   font-size: 30px;
 }
-
 
 .settings-section {
   margin-top: 24px;
@@ -936,33 +707,18 @@ select {
   padding-top: 22px;
 
   border-top:
-    1px solid
-    rgba(
-      255,
-      255,
-      255,
-      .1
-    );
+    1px solid rgba(255, 255, 255, .1);
 }
 
-
 .settings-section h3 {
-  margin:
-    0 0 14px;
+  margin: 0 0 14px;
 
   font-size: 15px;
 
   letter-spacing: 1px;
 
-  color:
-    rgba(
-      255,
-      255,
-      255,
-      .65
-    );
+  color: rgba(255, 255, 255, .65);
 }
-
 
 .toggle-row {
   min-height: 48px;
@@ -970,59 +726,44 @@ select {
   display: flex;
 
   align-items: center;
-
-  justify-content:
-    space-between;
-
-  gap: 30px;
+  justify-content: space-between;
 
   font-size: 17px;
 }
 
-
 .toggle-row input {
   width: 24px;
   height: 24px;
-}
 
+  margin-left: 30px;
+}
 
 .gradient-settings {
-  display: grid;
-
-  gap: 14px;
+  display: block;
 }
-
 
 .color-setting {
   display: flex;
 
   align-items: center;
+  justify-content: space-between;
 
-  justify-content:
-    space-between;
-
-  gap: 20px;
+  margin-bottom: 14px;
 }
-
 
 .color-control {
   display: flex;
 
   align-items: center;
 
-  gap: 12px;
-
   font-size: 13px;
 
-  color:
-    rgba(
-      255,
-      255,
-      255,
-      .6
-    );
+  color: rgba(255, 255, 255, .6);
 }
 
+.color-control span {
+  margin-left: 12px;
+}
 
 #backgroundColor1,
 #backgroundColor2 {
@@ -1033,74 +774,53 @@ select {
 
   border: 0;
 
-  background:
-    transparent;
+  background: transparent;
 }
-
 
 .slider-title {
   display: flex;
 
   align-items: center;
-
-  justify-content:
-    space-between;
-
-  gap: 20px;
+  justify-content: space-between;
 }
-
 
 #brightnessSlider {
   width: 100%;
 }
 
-
 #slideDuration {
   width: 100%;
 
-  padding:
-    12px 14px;
+  padding: 12px 14px;
 
   border:
-    1px solid
-    rgba(
-      255,
-      255,
-      255,
-      .15
-    );
+    1px solid rgba(255, 255, 255, .15);
 
   border-radius: 10px;
 
-  background:
-    #1b2530;
+  background: #1b2530;
 
   color: #fff;
 }
-
 
 .settings-actions {
   margin-top: 28px;
 
   display: flex;
 
-  justify-content:
-    flex-end;
-
-  gap: 12px;
+  justify-content: flex-end;
 }
-
 
 .primary-button,
 .secondary-button {
-  padding:
-    12px 20px;
+  padding: 12px 20px;
+
+  margin-left: 12px;
 
   border-radius: 10px;
 
   font-weight: 800;
 }
-
 
 .primary-button {
   border: 0;
@@ -1110,58 +830,31 @@ select {
   color: #111;
 }
 
-
 .secondary-button {
   border:
-    1px solid
-    rgba(
-      255,
-      255,
-      255,
-      .2
-    );
+    1px solid rgba(255, 255, 255, .2);
 
-  background:
-    transparent;
+  background: transparent;
 
   color: #fff;
 }
 
-
 .settings-footer {
   margin-top: 28px;
-
   padding-top: 20px;
 
   border-top:
-    1px solid
-    rgba(
-      255,
-      255,
-      255,
-      .1
-    );
+    1px solid rgba(255, 255, 255, .1);
 
   display: flex;
 
   align-items: center;
-
-  justify-content:
-    space-between;
-
-  gap: 20px;
+  justify-content: space-between;
 
   font-size: 12px;
 
-  color:
-    rgba(
-      255,
-      255,
-      255,
-      .45
-    );
+  color: rgba(255, 255, 255, .45);
 }
-
 
 .creator-credit {
   font-weight: 700;
