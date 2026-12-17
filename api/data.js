@@ -166,143 +166,61 @@ function normalizeTitle(name) {
     .toLowerCase();
 }
 
-function parseRSSItem(
-  itemXML
-) {
+function parseRSSItem(itemXML) {
   const title =
-    getTag(
-      itemXML,
-      "letterboxd:filmTitle"
-    ) ||
-    getTag(
-      itemXML,
-      "title"
-    );
+    getTag(itemXML, "letterboxd:filmTitle") ||
+    getTag(itemXML, "title");
 
   const year =
-    getTag(
-      itemXML,
-      "letterboxd:filmYear"
-    ) ||
-    "";
+    getTag(itemXML, "letterboxd:filmYear") || "";
 
   const watchedDate =
-    getTag(
-      itemXML,
-      "letterboxd:watchedDate"
-    ) ||
-    "";
+    getTag(itemXML, "letterboxd:watchedDate") || "";
 
   const ratingRaw =
-    getTag(
-      itemXML,
-      "letterboxd:memberRating"
-    ) ||
-    "";
+    getTag(itemXML, "letterboxd:memberRating") || "";
 
   const description =
-    getTag(
-      itemXML,
-      "description"
-    ) ||
-    getTag(
-      itemXML,
-      "content:encoded"
-    ) ||
+    getTag(itemXML, "description") ||
+    getTag(itemXML, "content:encoded") ||
     "";
+
+  const pubDate =
+    getTag(itemXML, "pubDate") || null;
 
   let review =
-    getTag(
-      itemXML,
-      "letterboxd:memberReview"
-    ) ||
-    "";
+    getTag(itemXML, "letterboxd:memberReview") || "";
 
-  if (
-    !review &&
-    description
-  ) {
-    const decoded =
-      decodeHTML(
-        description
+  if (!review && description) {
+    const decoded = decodeHTML(description);
+
+    const paragraphs = [
+      ...decoded.matchAll(
+        /<p\b[^>]*>([\s\S]*?)<\/p>/gi
+      )
+    ];
+
+    const textParagraphs = paragraphs
+      .map(match => stripHTML(match[1]))
+      .filter(text =>
+        text &&
+        !/^watched on\b/i.test(text) &&
+        !/^logged on\b/i.test(text)
       );
 
-    const paragraphs =
-      [
-        ...decoded.matchAll(
-          /<p[^>]*>([\s\S]*?)<\/p>/gi
-        )
-      ];
-
-    const textParagraphs =
-      paragraphs
-        .map(
-          match =>
-            stripHTML(
-              match[1]
-            )
-        )
-        .filter(
-          text =>
-            text &&
-            !/^watched on /i
-              .test(text)
-        );
-
-    if (
-      textParagraphs.length > 1
-    ) {
-      review =
-        textParagraphs
-          .slice(1)
-          .join("\n\n");
-    }
+    review = textParagraphs.join("\n\n");
   }
 
   return {
-    title:
-      stripHTML(title),
-
-    year:
-      Number(year) ||
-      year ||
-      null,
-
-    watchedDate:
-      watchedDate ||
-      null,
-
-    rating:
-      ratingRaw
-        ? Number(
-            ratingRaw
-          )
-        : null,
-
-    review:
-      stripHTML(
-        review
-      ) ||
-      null,
-
-    poster:
-      extractPoster(
-        description
-      ),
-
-    link:
-      getTag(
-        itemXML,
-        "link"
-      ) ||
-      null,
-
-    pubDate:
-      getTag(
-        itemXML,
-        "pubDate"
-      ) ||
-      null
+    title: stripHTML(title),
+    year: Number(year) || year || null,
+    watchedDate: watchedDate || null,
+    rating: ratingRaw ? Number(ratingRaw) : null,
+    review: stripHTML(review) || null,
+    poster: extractPoster(description),
+    link: getTag(itemXML, "link") || null,
+    pubDate: pubDate,
+    reviewDate: review ? pubDate : null
   };
 }
 
