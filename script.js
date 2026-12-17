@@ -1,3 +1,4 @@
+
 const DEFAULT_SETTINGS = {
   modes: {
     random: true,
@@ -10,870 +11,623 @@ const DEFAULT_SETTINGS = {
     top100: true,
     worst: true
   },
-
   backgroundColor1: "#0b1117",
   backgroundColor2: "#182d3d",
-
   brightness: 100,
   slideDuration: 20000
 };
 
-
 let data = null;
-
-let settings =
-  loadSettings();
-
+let settings = loadSettings();
 let slideQueue = [];
-
 let slideIndex = 0;
-
 let paused = false;
-
 let slideTimer = null;
-
 let iconTimer = null;
-
+let retryTimer = null;
 let lastUpdatedAt = null;
-
 let top100SequenceIndex = 0;
+let loadingData = false;
 
+const $ = id => document.getElementById(id);
 
-const slideRoot =
-  document.getElementById(
-    "slideRoot"
-  );
+const slideRoot = $("slideRoot");
+const backgroundImage = $("backgroundImage");
+const settingsPanel = $("settingsPanel");
+const playStateIcon = $("playStateIcon");
+const settingsHotspot = $("settingsHotspot");
 
-const backgroundImage =
-  document.getElementById(
-    "backgroundImage"
-  );
+const backgroundColor1Input = $("backgroundColor1");
+const backgroundColor2Input = $("backgroundColor2");
+const backgroundColor1Value = $("backgroundColor1Value");
+const backgroundColor2Value = $("backgroundColor2Value");
 
-const settingsPanel =
-  document.getElementById(
-    "settingsPanel"
-  );
+const brightnessSlider = $("brightnessSlider");
+const brightnessValue = $("brightnessValue");
+const slideDuration = $("slideDuration");
+const lastUpdatedElement = $("lastUpdated");
 
-const playStateIcon =
-  document.getElementById(
-    "playStateIcon"
-  );
-
-const settingsHotspot =
-  document.getElementById(
-    "settingsHotspot"
-  );
-
-const backgroundColor1Input =
-  document.getElementById(
-    "backgroundColor1"
-  );
-
-const backgroundColor1Value =
-  document.getElementById(
-    "backgroundColor1Value"
-  );
-
-const backgroundColor2Input =
-  document.getElementById(
-    "backgroundColor2"
-  );
-
-const backgroundColor2Value =
-  document.getElementById(
-    "backgroundColor2Value"
-  );
-
-const brightnessSlider =
-  document.getElementById(
-    "brightnessSlider"
-  );
-
-const brightnessValue =
-  document.getElementById(
-    "brightnessValue"
-  );
-
-const slideDuration =
-  document.getElementById(
-    "slideDuration"
-  );
-
-const lastUpdatedElement =
-  document.getElementById(
-    "lastUpdated"
-  );
-
-
-async function loadData() {
-  try {
-    const response =
-      await fetch(
-        "/api/data",
-        {
-          cache: "no-store"
-        }
-      );
-
-    if (!response.ok) {
-      throw new Error(
-        `Server returned ${response.status}`
-      );
-    }
-
-    data =
-      await response.json();
-
-    lastUpdatedAt =
-      new Date();
-
-    updateLastUpdated();
-
-    buildSlideQueue();
-
-    showSlide(0);
-
-  } catch (error) {
-    console.error(error);
-
-    renderEmpty(
-      "Unable to load Letterboxd data."
-    );
-  }
+function cloneSettings(value) {
+  return JSON.parse(JSON.stringify(value));
 }
-
 
 function loadSettings() {
   try {
-    const saved =
-      localStorage.getItem(
-        "movieFrameSettings"
-      );
-
-    if (!saved) {
-      return cloneSettings(
-        DEFAULT_SETTINGS
-      );
-    }
-
-    const parsed =
-      JSON.parse(saved);
-
-    if (
-      parsed.backgroundColor &&
-      !parsed.backgroundColor1
-    ) {
-      parsed.backgroundColor1 =
-        parsed.backgroundColor;
-    }
-
-    return {
-      ...DEFAULT_SETTINGS,
-      ...parsed,
-
-      modes: {
-        ...DEFAULT_SETTINGS.modes,
-        ...(parsed.modes || {})
-      }
-    };
-
-  } catch {
-    return cloneSettings(
-      DEFAULT_SETTINGS
+    const saved = JSON.parse(
+      localStorage.getItem("movieFrameSettings") || "{}"
     );
+
+    if (saved.backgroundColor && !saved.backgroundColor1) {
+      saved.backgroundColor1 = saved.backgroundColor;
+    }
+
+    return Object.assign({}, DEFAULT_SETTINGS, saved, {
+      modes: Object.assign(
+        {},
+        DEFAULT_SETTINGS.modes,
+        saved.modes || {}
+      )
+    });
+  } catch (error) {
+    return cloneSettings(DEFAULT_SETTINGS);
   }
 }
 
-
-function cloneSettings(value) {
-  return JSON.parse(
-    JSON.stringify(value)
-  );
-}
-
-
 function saveSettings() {
-  localStorage.setItem(
-    "movieFrameSettings",
-    JSON.stringify(settings)
-  );
+  try {
+    localStorage.setItem(
+      "movieFrameSettings",
+      JSON.stringify(settings)
+    );
+  } catch (error) {
+    console.warn("Unable to save settings", error);
+  }
 }
 
-
-function stripTags(value = "") {
-  const textarea =
-    document.createElement(
-      "textarea"
+function saveCachedData() {
+  try {
+    localStorage.setItem(
+      "movieFrameCachedData",
+      JSON.stringify(data)
     );
 
-  textarea.innerHTML =
-    String(value)
-      .replace(
-        /<[^>]*>/g,
-        ""
+    localStorage.setItem(
+      "movieFrameCachedDate",
+      lastUpdatedAt.toISOString()
+    );
+  } catch (error) {
+    console.warn("Unable to cache movie data", error);
+  }
+}
+
+function loadCachedData() {
+  try {
+    const cached = localStorage.getItem(
+      "movieFrameCachedData"
+    );
+
+    if (!cached) return false;
+
+    const parsed = JSON.parse(cached);
+
+    if (!parsed || typeof parsed !== "object") {
+      return false;
+    }
+
+    data = parsed;
+
+    const savedDate = localStorage.getItem(
+      "movieFrameCachedDate"
+    );
+
+    if (savedDate) {
+      lastUpdatedAt = new Date(savedDate);
+    }
+
+    updateLastUpdated();
+    buildSlideQueue();
+    showSlide(0);
+
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
+async function loadData() {
+  if (loadingData) return;
+
+  loadingData = true;
+
+  clearTimeout(retryTimer);
+
+  const controller = new AbortController();
+
+  const timeout = setTimeout(function () {
+    controller.abort();
+  }, 15000);
+
+  if (!data) {
+    renderEmpty("Loading Henry's movies...");
+  }
+
+  try {
+    const response = await fetch("/api/data", {
+      cache: "no-store",
+      signal: controller.signal
+    });
+
+    if (!response.ok) {
+      throw new Error("Server returned " + response.status);
+    }
+
+    const incoming = await response.json();
+
+    if (!incoming || typeof incoming !== "object") {
+      throw new Error("Invalid movie data");
+    }
+
+    const firstLoad = !data;
+
+    data = incoming;
+    lastUpdatedAt = new Date();
+
+    saveCachedData();
+    updateLastUpdated();
+
+    if (firstLoad || !slideQueue.length) {
+      buildSlideQueue();
+      showSlide(0);
+    } else {
+      buildSlideQueue();
+    }
+
+  } catch (error) {
+    console.error("Movie data error:", error);
+
+    if (!data && !loadCachedData()) {
+      renderEmpty(
+        "Unable to load movies. Retrying..."
       );
+    }
+
+    retryTimer = setTimeout(loadData, 15000);
+
+  } finally {
+    clearTimeout(timeout);
+    loadingData = false;
+  }
+}
+
+function stripTags(value) {
+  const textarea = document.createElement("textarea");
+
+  textarea.innerHTML = String(value || "")
+    .replace(/<[^>]*>/g, "");
 
   return textarea.value
-    .replace(
-      /\s+/g,
-      " "
-    )
+    .replace(/\s+/g, " ")
     .trim();
 }
 
+function escapeHTML(value) {
+  if (value === undefined || value === null) {
+    return "";
+  }
+
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
+
+function escapeAttribute(value) {
+  return escapeHTML(value);
+}
 
 function isRealMovie(movie) {
-  if (
-    !movie ||
-    typeof movie !== "object" ||
-    Array.isArray(movie.items)
-  ) {
+  if (!movie || typeof movie !== "object") {
     return false;
   }
 
-  const title =
-    stripTags(
-      movie.title ||
-      movie.name ||
-      ""
-    );
+  if (Array.isArray(movie.items)) {
+    return false;
+  }
 
-  const year =
-    Number(movie.year);
+  const title = stripTags(movie.title || movie.name);
+  const year = Number(movie.year);
 
-  return (
-    Boolean(title) &&
+  return Boolean(title) &&
     Number.isInteger(year) &&
     year >= 1880 &&
-    year <= 2100
-  );
+    year <= 2100;
 }
-
 
 function getRealMovies() {
-  return (
-    data?.movies ||
-    []
-  ).filter(
-    isRealMovie
-  );
-}
+  if (!data || !Array.isArray(data.movies)) {
+    return [];
+  }
 
+  return data.movies.filter(isRealMovie);
+}
 
 function hasReview(movie) {
-  return (
-    stripTags(
-      movie?.review ||
-      ""
-    ).length > 0
-  );
+  return movie && stripTags(movie.review).length > 0;
 }
-
 
 function getRecentReviews() {
   return getRealMovies()
-    .filter(
-      hasReview
-    )
-    .sort(
-      (a, b) =>
-        String(
-          b.watchedDate ||
-          ""
-        ).localeCompare(
-          String(
-            a.watchedDate ||
-            ""
-          )
-        )
-    )
-    .slice(
-      0,
-      5
-    );
+    .filter(hasReview)
+    .sort(function (a, b) {
+      return String(b.watchedDate || "")
+        .localeCompare(String(a.watchedDate || ""));
+    })
+    .slice(0, 5);
 }
-
 
 function getAvailableYears() {
-  return Object.keys(
-    data?.yearLists || {}
-  ).filter(
-    year =>
-      Array.isArray(
-        data.yearLists[year]
-      ) &&
-      data.yearLists[year].length
-  );
-}
+  const lists = data && data.yearLists
+    ? data.yearLists
+    : {};
 
+  return Object.keys(lists).filter(function (year) {
+    return Array.isArray(lists[year]) &&
+      lists[year].length > 0;
+  });
+}
 
 function enabledModes() {
-  return Object.entries(
-    settings.modes
-  )
-    .filter(
-      ([, enabled]) =>
-        enabled
-    )
-    .map(
-      ([name]) =>
-        name
-    );
-}
-
-
-function isTop100OnlyMode() {
-  const enabled =
-    enabledModes();
-
-  return (
-    enabled.length === 1 &&
-    enabled[0] === "top100"
+  return Object.keys(settings.modes).filter(
+    function (name) {
+      return settings.modes[name];
+    }
   );
 }
 
+function isTop100OnlyMode() {
+  const enabled = enabledModes();
 
-function getSortedTop100() {
-  return (
-    data?.top100 ||
-    []
-  )
-    .filter(
-      isRealMovie
-    )
-    .sort(
-      (a, b) =>
-        Number(
-          a.position ||
-          999
-        ) -
-        Number(
-          b.position ||
-          999
-        )
-    );
+  return enabled.length === 1 &&
+    enabled[0] === "top100";
 }
 
+function getSortedTop100() {
+  const movies = data && Array.isArray(data.top100)
+    ? data.top100
+    : [];
+
+  return movies.filter(isRealMovie).sort(
+    function (a, b) {
+      return Number(a.position || 999) -
+        Number(b.position || 999);
+    }
+  );
+}
+
+function getList(name) {
+  if (!data || !Array.isArray(data[name])) {
+    return [];
+  }
+
+  return data[name].filter(isRealMovie);
+}
+
+function shuffle(list) {
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+
+    const temp = list[i];
+    list[i] = list[j];
+    list[j] = temp;
+  }
+
+  return list;
+}
 
 function buildSlideQueue() {
   slideQueue = [];
 
-  if (!data) {
-    return;
-  }
+  if (!data) return;
 
-  if (
-    settings.modes.random &&
-    getRealMovies()
-      .some(
-        hasReview
-      )
-  ) {
-    slideQueue.push({
-      type: "random"
-    });
-  }
+  const movies = getRealMovies();
 
+  if (settings.modes.random && movies.some(hasReview)) {
+    slideQueue.push("random");
+  }
 
   if (
     settings.modes.recentReviews &&
     getRecentReviews().length
   ) {
-    slideQueue.push({
-      type: "recentReview"
-    });
+    slideQueue.push("recentReview");
   }
 
+  if (settings.modes.facts) {
+    slideQueue.push("factsOverview");
+    slideQueue.push("factsActivity");
 
-  if (
-    settings.modes.facts
-  ) {
-    slideQueue.push({
-      type: "factsOverview"
-    });
-
-    slideQueue.push({
-      type: "factsActivity"
-    });
-
-    if (
-      (
-        data.yearAgoToday ||
-        []
-      ).length
-    ) {
-      slideQueue.push({
-        type: "yearAgoToday"
-      });
+    if (getList("yearAgoToday").length) {
+      slideQueue.push("yearAgoToday");
     }
   }
 
-
   if (
     settings.modes.topRated &&
-    (
-      data.topRated ||
-      []
-    ).some(
-      isRealMovie
-    )
+    getList("topRated").length
   ) {
-    slideQueue.push({
-      type: "topRated"
-    });
+    slideQueue.push("topRated");
   }
 
-
-  if (
-    settings.modes.recent &&
-    getRealMovies().length
-  ) {
-    slideQueue.push({
-      type: "recent"
-    });
+  if (settings.modes.recent && movies.length) {
+    slideQueue.push("recent");
   }
-
 
   if (
     settings.modes.favorites &&
-    (
-      data.favorites ||
-      []
-    ).some(
-      isRealMovie
-    )
+    getList("favorites").length
   ) {
-    slideQueue.push({
-      type: "favorite"
-    });
+    slideQueue.push("favorite");
   }
-
 
   if (
     settings.modes.top100 &&
-    getSortedTop100()
-      .length
+    getSortedTop100().length
   ) {
-    slideQueue.push({
-      type: "top100"
-    });
+    slideQueue.push("top100");
   }
-
 
   if (
     settings.modes.worst &&
-    (
-      data.worstRated ||
-      []
-    ).some(
-      isRealMovie
-    )
+    getList("worstRated").length
   ) {
-    slideQueue.push({
-      type: "worst"
-    });
+    slideQueue.push("worst");
   }
-
 
   if (
     settings.modes.yearRecap &&
     getAvailableYears().length
   ) {
-    slideQueue.push({
-      type: "yearRecap"
-    });
+    slideQueue.push("yearRecap");
   }
 
-
   if (!slideQueue.length) {
-    slideQueue.push({
-      type: "empty"
-    });
+    slideQueue.push("empty");
+  }
+
+  if (!isTop100OnlyMode()) {
+    shuffle(slideQueue);
   }
 }
 
+function pickRandom(list) {
+  if (!Array.isArray(list) || !list.length) {
+    return null;
+  }
+
+  return list[Math.floor(Math.random() * list.length)];
+}
 
 function showSlide(index) {
-  clearTimeout(
-    slideTimer
-  );
+  clearTimeout(slideTimer);
 
-  if (!slideQueue.length) {
-    return;
+  if (!slideQueue.length) return;
+
+  if (index >= slideQueue.length) {
+    buildSlideQueue();
+    index = 0;
   }
 
-  slideIndex =
-    (
-      (
-        index %
-        slideQueue.length
-      ) +
-      slideQueue.length
-    ) %
-    slideQueue.length;
+  slideIndex = index;
 
-  const slide =
-    slideQueue[
-      slideIndex
-    ];
+  const type = slideQueue[slideIndex];
 
+  try {
+    switch (type) {
+      case "random":
+        renderMovie(
+          pickRandom(getRealMovies().filter(hasReview)),
+          "RANDOM REVIEW"
+        );
+        break;
 
-  if (
-    slide.type === "random"
-  ) {
-    renderMovie(
-      pickRandomReviewedMovie(),
-      "RANDOM REVIEW"
-    );
+      case "recentReview":
+        renderMovie(
+          pickRandom(getRecentReviews()),
+          "RECENT REVIEW"
+        );
+        break;
+
+      case "factsOverview":
+        renderFactsOverview();
+        break;
+
+      case "factsActivity":
+        renderFactsActivity();
+        break;
+
+      case "yearAgoToday":
+        renderMovie(
+          pickRandom(getList("yearAgoToday")),
+          "ONE YEAR AGO TODAY"
+        );
+        break;
+
+      case "topRated":
+        renderMovie(
+          pickRandom(getList("topRated")),
+          "TOP RATED"
+        );
+        break;
+
+      case "recent":
+        renderRecent();
+        break;
+
+      case "favorite":
+        renderMovie(
+          pickRandom(getList("favorites")),
+          "FAVORITE"
+        );
+        break;
+
+      case "top100":
+        renderTop100();
+        break;
+
+      case "worst":
+        renderMovie(
+          pickRandom(getList("worstRated")),
+          "WORST MOVIES"
+        );
+        break;
+
+      case "yearRecap":
+        renderYearRecap(
+          pickRandom(getAvailableYears())
+        );
+        break;
+
+      default:
+        renderEmpty("No movies available.");
+    }
+  } catch (error) {
+    console.error("Slide error:", error);
+
+    renderEmpty("Loading next movie...");
   }
 
-  else if (
-    slide.type === "recentReview"
-  ) {
-    renderMovie(
-      pickRandom(
-        getRecentReviews()
-      ),
-      "RECENT REVIEW"
-    );
-  }
-
-  else if (
-    slide.type === "factsOverview"
-  ) {
-    renderFactsOverview();
-  }
-
-  else if (
-    slide.type === "factsActivity"
-  ) {
-    renderFactsActivity();
-  }
-
-  else if (
-    slide.type === "yearAgoToday"
-  ) {
-    renderYearAgoToday();
-  }
-
-  else if (
-    slide.type === "topRated"
-  ) {
-    renderMovie(
-      pickRandom(
-        data.topRated
-      ),
-      "TOP RATED"
-    );
-  }
-
-  else if (
-    slide.type === "recent"
-  ) {
-    renderRecent();
-  }
-
-  else if (
-    slide.type === "favorite"
-  ) {
-    renderMovie(
-      pickRandom(
-        data.favorites
-      ),
-      "FAVORITE"
-    );
-  }
-
-  else if (
-    slide.type === "top100"
-  ) {
-    renderTop100();
-  }
-
-  else if (
-    slide.type === "worst"
-  ) {
-    renderMovie(
-      pickRandom(
-        data.worstRated
-      ),
-      "WORST MOVIES"
-    );
-  }
-
-  else if (
-    slide.type === "yearRecap"
-  ) {
-    const years =
-      getAvailableYears();
-
-    const randomYear =
-      years[
-        Math.floor(
-          Math.random() *
-          years.length
-        )
-      ];
-
-    renderYearRecap(
-      randomYear
-    );
-  }
-
-  else {
-    renderEmpty(
-      "No modes enabled."
-    );
-  }
-
-
-  if (!paused) {
+  if (!paused && settingsPanel.classList.contains("hidden")) {
     scheduleNextSlide();
   }
 }
 
+function scheduleNextSlide() {
+  clearTimeout(slideTimer);
+
+  if (paused) return;
+
+  slideTimer = setTimeout(function () {
+    showSlide(slideIndex + 1);
+  }, Number(settings.slideDuration) || 20000);
+}
 
 function renderTop100() {
-  const movies =
-    getSortedTop100();
+  const movies = getSortedTop100();
 
   if (!movies.length) {
-    renderEmpty(
-      "No Top 100 movies found."
-    );
-
+    renderEmpty("No Top 100 movies found.");
     return;
   }
 
   let movie;
 
-  if (
-    isTop100OnlyMode()
-  ) {
-    if (
-      top100SequenceIndex >=
-      movies.length
-    ) {
-      top100SequenceIndex =
-        0;
+  if (isTop100OnlyMode()) {
+    if (top100SequenceIndex >= movies.length) {
+      top100SequenceIndex = 0;
     }
 
-    movie =
-      movies[
-        top100SequenceIndex
-      ];
-
+    movie = movies[top100SequenceIndex];
     top100SequenceIndex++;
-
   } else {
-    movie =
-      movies[
-        Math.floor(
-          Math.random() *
-          movies.length
-        )
-      ];
+    movie = pickRandom(movies);
   }
 
-  renderMovie(
-    movie,
-    "HENRY'S TOP 100",
-    {
-      top100Rank:
-        movie.position
-    }
+  renderMovie(movie, "HENRY'S TOP 100", {
+    top100Rank: movie.position
+  });
+}
+
+function posterURL(url, size) {
+  if (!url) return "";
+
+  const value = String(url);
+
+  return value.replace(
+    /image\.tmdb\.org\/t\/p\/(?:original|w\d+)\//,
+    "image.tmdb.org/t/p/" + (size || "w342") + "/"
   );
 }
 
+function renderMovie(movie, label, options) {
+  options = options || {};
 
-function scheduleNextSlide() {
-  clearTimeout(
-    slideTimer
-  );
-
-  slideTimer =
-    setTimeout(
-      () => {
-        showSlide(
-          slideIndex + 1
-        );
-      },
-      settings.slideDuration
-    );
-}
-
-
-function pickRandom(list) {
-  const clean =
-    (
-      list ||
-      []
-    ).filter(
-      isRealMovie
-    );
-
-  if (!clean.length) {
-    return null;
-  }
-
-  return clean[
-    Math.floor(
-      Math.random() *
-      clean.length
-    )
-  ];
-}
-
-
-function pickRandomReviewedMovie() {
-  const movies =
-    getRealMovies()
-      .filter(
-        hasReview
-      );
-
-  if (!movies.length) {
-    return null;
-  }
-
-  return movies[
-    Math.floor(
-      Math.random() *
-      movies.length
-    )
-  ];
-}
-
-
-function renderMovie(
-  movie,
-  label,
-  options = {}
-) {
-  if (
-    !isRealMovie(movie)
-  ) {
-    renderEmpty(
-      "No movie available."
-    );
-
+  if (!isRealMovie(movie)) {
+    renderEmpty("No movie available.");
     return;
   }
 
-  const title =
-    stripTags(
-      movie.title ||
-      movie.name ||
-      ""
-    );
+  const title = stripTags(movie.title || movie.name);
+  const review = stripTags(movie.review);
 
-  const review =
-    stripTags(
-      movie.review ||
-      ""
-    );
+  let rankHTML = "";
 
-  setBackgroundImage(
-    movie.poster ||
-    ""
-  );
-
-  const top100RankHTML =
-    options.top100Rank
-      ? `
-        <div class="top100-rank-callout">
-
-          <span class="top100-number">
-            #${escapeHTML(
-              options.top100Rank
-            )}
-          </span>
-
-          <span class="top100-rank-text">
-            BEST MOVIE OF ALL TIME
-          </span>
-
-        </div>
-      `
-      : "";
+  if (options.top100Rank) {
+    rankHTML = `
+      <div class="top100-rank-callout">
+        <span class="top100-number">
+          #${escapeHTML(options.top100Rank)}
+        </span>
+        <span class="top100-rank-text">
+          BEST MOVIE OF ALL TIME
+        </span>
+      </div>
+    `;
+  }
 
   slideRoot.innerHTML = `
     <section class="movie-slide">
 
       <div class="poster-column">
-
         ${
           movie.poster
-            ? `
-              <img
-                class="poster"
-                src="${escapeAttribute(
-                  movie.poster
-                )}"
-                alt="${escapeAttribute(
-                  title
-                )}"
-              >
-            `
-            : `
-              <div class="poster poster-empty">
-                ${escapeHTML(
-                  title
-                )}
-              </div>
-            `
+          ? `<img
+              class="poster"
+              src="${escapeAttribute(posterURL(movie.poster))}"
+              alt="${escapeAttribute(title)}"
+            >`
+          : `<div class="poster poster-empty">
+              ${escapeHTML(title)}
+            </div>`
         }
-
       </div>
 
       <div class="movie-info">
 
         <p class="eyebrow">
-          ${escapeHTML(
-            label
-          )}
+          ${escapeHTML(label)}
         </p>
 
-        ${top100RankHTML}
+        ${rankHTML}
 
         <h1 class="movie-title">
-          ${escapeHTML(
-            title
-          )}
+          ${escapeHTML(title)}
         </h1>
 
         <div class="movie-year">
-          ${escapeHTML(
-            movie.year ||
-            ""
-          )}
+          ${escapeHTML(movie.year)}
         </div>
 
         <div class="movie-rating">
-          ${makeStars(
-            movie.rating
-          )}
+          ${makeStars(movie.rating)}
         </div>
 
         <div class="movie-date">
           ${
             movie.watchedDate
-              ? `Watched ${formatDate(
-                  movie.watchedDate
-                )}`
+              ? "Watched " + escapeHTML(
+                  formatDate(movie.watchedDate)
+                )
               : ""
           }
         </div>
 
         ${
           review
-            ? `
-              <div class="movie-review">
-                “${escapeHTML(
-                  review
-                )}”
-              </div>
-            `
+            ? `<div class="movie-review">
+                “${escapeHTML(review)}”
+              </div>`
             : ""
         }
 
@@ -883,194 +637,84 @@ function renderMovie(
   `;
 }
 
+function valueOrDash(value) {
+  return value === null || value === undefined
+    ? "—"
+    : value;
+}
 
 function renderFactsOverview() {
-  setBackgroundImage("");
+  const facts = data && data.facts
+    ? data.facts
+    : {};
 
-  const facts =
-    data?.facts ||
-    {};
-
-  slideRoot.innerHTML =
-    factPage(
-      "HENRY'S LETTERBOXD",
-      [
-        [
-          facts.totalFilms ??
-          "—",
-          "FILMS"
-        ],
-
-        [
-          facts.ratings ??
-          "—",
-          "RATINGS"
-        ],
-
-        [
-          facts.reviews ??
-          "—",
-          "REVIEWS"
-        ],
-
-        [
-          facts.watchlist ??
-          "—",
-          "WATCHLIST"
-        ]
-      ]
-    );
+  slideRoot.innerHTML = factPage(
+    "HENRY'S LETTERBOXD",
+    [
+      [valueOrDash(facts.totalFilms), "FILMS"],
+      [valueOrDash(facts.ratings), "RATINGS"],
+      [valueOrDash(facts.reviews), "REVIEWS"],
+      [valueOrDash(facts.watchlist), "WATCHLIST"]
+    ]
+  );
 }
-
 
 function renderFactsActivity() {
-  setBackgroundImage("");
+  const facts = data && data.facts
+    ? data.facts
+    : {};
 
-  const facts =
-    data?.facts ||
-    {};
-
-  slideRoot.innerHTML =
-    factPage(
-      "WATCHING RIGHT NOW",
-      [
-        [
-          facts.thisYear ??
-          "—",
-          "THIS YEAR"
-        ],
-
-        [
-          facts.thisMonth ??
-          "—",
-          "THIS MONTH"
-        ],
-
-        [
-          facts.thisWeek ??
-          "—",
-          "THIS WEEK"
-        ],
-
-        [
-          facts.diaryEntries ??
-          "—",
-          "DIARY ENTRIES"
-        ]
-      ]
-    );
+  slideRoot.innerHTML = factPage(
+    "WATCHING RIGHT NOW",
+    [
+      [valueOrDash(facts.thisYear), "THIS YEAR"],
+      [valueOrDash(facts.thisMonth), "THIS MONTH"],
+      [valueOrDash(facts.thisWeek), "THIS WEEK"],
+      [valueOrDash(facts.diaryEntries), "DIARY ENTRIES"]
+    ]
+  );
 }
 
-
-function factPage(
-  title,
-  items
-) {
+function factPage(title, items) {
   return `
     <section class="facts-slide">
 
       <div class="facts-heading">
-        ${escapeHTML(
-          title
-        )}
+        ${escapeHTML(title)}
       </div>
 
       <div class="facts-grid">
-
-        ${
-          items
-            .map(
-              (
-                [
-                  number,
-                  label
-                ]
-              ) => `
-                <div class="fact-card">
-
-                  <span class="fact-number">
-                    ${escapeHTML(
-                      number
-                    )}
-                  </span>
-
-                  <span class="fact-label">
-                    ${escapeHTML(
-                      label
-                    )}
-                  </span>
-
-                </div>
-              `
-            )
-            .join("")
-        }
-
+        ${items.map(function (item) {
+          return `
+            <div class="fact-card">
+              <span class="fact-number">
+                ${escapeHTML(item[0])}
+              </span>
+              <span class="fact-label">
+                ${escapeHTML(item[1])}
+              </span>
+            </div>
+          `;
+        }).join("")}
       </div>
 
     </section>
   `;
 }
 
-
-function renderYearAgoToday() {
-  const entries =
-    (
-      data?.yearAgoToday ||
-      []
-    ).filter(
-      isRealMovie
-    );
-
-  const movie =
-    pickRandom(
-      entries
-    );
-
-  if (!movie) {
-    renderFactsActivity();
-
-    return;
-  }
-
-  renderMovie(
-    movie,
-    "ONE YEAR AGO TODAY"
-  );
-}
-
-
 function renderRecent() {
-  setBackgroundImage("");
-
-  const movies =
-    getRealMovies()
-      .filter(
-        movie =>
-          movie.poster
-      )
-      .sort(
-        (a, b) =>
-          String(
-            b.watchedDate ||
-            ""
-          ).localeCompare(
-            String(
-              a.watchedDate ||
-              ""
-            )
-          )
-      )
-      .slice(
-        0,
-        12
-      );
+  const movies = getRealMovies()
+    .filter(function (movie) {
+      return movie.poster;
+    })
+    .sort(function (a, b) {
+      return String(b.watchedDate || "")
+        .localeCompare(String(a.watchedDate || ""));
+    })
+    .slice(0, 12);
 
   if (!movies.length) {
-    renderEmpty(
-      "No recent movies found."
-    );
-
+    renderEmpty("No recent movies found.");
     return;
   }
 
@@ -1083,27 +727,19 @@ function renderRecent() {
 
       <div class="poster-grid">
 
-        ${
-          movies
-            .map(
-              movie => `
-                <img
-                  class="grid-poster"
-                  src="${escapeAttribute(
-                    movie.poster
-                  )}"
-                  alt="${escapeAttribute(
-                    stripTags(
-                      movie.title ||
-                      movie.name ||
-                      ""
-                    )
-                  )}"
-                >
-              `
-            )
-            .join("")
-        }
+        ${movies.map(function (movie) {
+          return `
+            <img
+              class="grid-poster"
+              src="${escapeAttribute(
+                posterURL(movie.poster, "w185")
+              )}"
+              alt="${escapeAttribute(
+                stripTags(movie.title || movie.name)
+              )}"
+            >
+          `;
+        }).join("")}
 
       </div>
 
@@ -1111,29 +747,15 @@ function renderRecent() {
   `;
 }
 
+function renderYearRecap(year) {
+  const lists = data && data.yearLists
+    ? data.yearLists
+    : {};
 
-function renderYearRecap(
-  year
-) {
-  setBackgroundImage("");
-
-  const movies =
-    (
-      data
-        ?.yearLists
-        ?.[year] ||
-      []
-    )
-      .slice(
-        0,
-        8
-      );
+  const movies = (lists[year] || []).slice(0, 8);
 
   if (!movies.length) {
-    renderEmpty(
-      `No movies found for ${year}.`
-    );
-
+    renderEmpty("No movies found for " + year);
     return;
   }
 
@@ -1141,91 +763,58 @@ function renderYearRecap(
     <section class="year-slide">
 
       <div class="year-heading">
-
-        <div class="year-label">
-          YEAR RECAP
-        </div>
+        <div class="year-label">YEAR RECAP</div>
 
         <h1 class="year-number">
-          ${escapeHTML(
-            year
-          )}
+          ${escapeHTML(year)}
         </h1>
 
         <div class="year-subtitle">
           HENRY'S RANKING
         </div>
-
       </div>
 
       <div class="year-poster-grid">
 
-        ${
-          movies
-            .map(
-              (
-                movie,
-                index
-              ) => {
+        ${movies.map(function (movie, index) {
+          const title = stripTags(
+            movie.title || movie.name
+          );
 
-                const title =
-                  stripTags(
-                    movie.title ||
-                    movie.name ||
-                    ""
-                  );
+          const rank = movie.position || index + 1;
 
-                const rank =
-                  movie.position ||
-                  index + 1;
+          return `
+            <div class="year-movie">
 
-                return `
-                  <div class="year-movie">
+              <div class="year-poster-wrap">
 
-                    <div class="year-poster-wrap">
+                ${
+                  movie.poster
+                    ? `<img
+                        class="year-poster"
+                        src="${escapeAttribute(
+                          posterURL(movie.poster, "w185")
+                        )}"
+                        alt="${escapeAttribute(title)}"
+                      >`
+                    : `<div class="year-poster-empty">
+                        ${escapeHTML(title)}
+                      </div>`
+                }
 
-                      ${
-                        movie.poster
-                          ? `
-                            <img
-                              class="year-poster"
-                              src="${escapeAttribute(
-                                movie.poster
-                              )}"
-                              alt="${escapeAttribute(
-                                title
-                              )}"
-                            >
-                          `
-                          : `
-                            <div class="year-poster year-poster-empty">
-                              ${escapeHTML(
-                                title
-                              )}
-                            </div>
-                          `
-                      }
+                <div class="year-rank">
+                  #${escapeHTML(rank)}
+                </div>
 
-                      <div class="year-rank">
-                        #${escapeHTML(
-                          rank
-                        )}
-                      </div>
+              </div>
 
-                    </div>
+              <div class="year-movie-title">
+                ${escapeHTML(title)}
+              </div>
 
-                    <div class="year-movie-title">
-                      ${escapeHTML(
-                        title
-                      )}
-                    </div>
-
-                  </div>
-                `;
-              }
-            )
-            .join("")
-        }
+            </div>
+          `;
+        }).join("")}
 
       </div>
 
@@ -1233,46 +822,15 @@ function renderYearRecap(
   `;
 }
 
-
-function renderEmpty(
-  message
-) {
-  setBackgroundImage("");
-
+function renderEmpty(message) {
   slideRoot.innerHTML = `
     <section class="empty-slide">
-
-      <h1>
-        ${escapeHTML(
-          message
-        )}
-      </h1>
-
+      <h1>${escapeHTML(message)}</h1>
     </section>
   `;
 }
 
-
-function setBackgroundImage(
-  url
-) {
-  backgroundImage
-    .style
-    .backgroundImage =
-      url
-        ? `url("${String(
-            url
-          ).replace(
-            /"/g,
-            "%22"
-          )}")`
-        : "none";
-}
-
-
-function makeStars(
-  rating
-) {
+function makeStars(rating) {
   if (
     rating === null ||
     rating === undefined ||
@@ -1281,724 +839,317 @@ function makeStars(
     return "";
   }
 
-  const value =
-    Number(rating);
+  const value = Number(rating);
 
-  if (
-    !Number.isFinite(
-      value
-    )
-  ) {
-    return "";
-  }
+  if (!Number.isFinite(value)) return "";
 
-  const full =
-    Math.floor(
-      value
-    );
+  const safe = Math.min(5, Math.max(0, value));
+  const full = Math.floor(safe);
+  const half = safe % 1 >= 0.5;
 
-  const half =
-    value % 1 >= 0.5;
-
-  return (
-    "★".repeat(full) +
-    (
-      half
-        ? "½"
-        : ""
-    )
-  );
+  return "★".repeat(full) + (half ? "½" : "");
 }
 
+function formatDate(value) {
+  if (!value) return "";
 
-function formatDate(
-  dateString
-) {
-  if (!dateString) {
-    return "";
+  const date = new Date(value + "T12:00:00");
+
+  if (isNaN(date.getTime())) {
+    return value;
   }
 
-  const date =
-    new Date(
-      `${dateString}T12:00:00`
-    );
-
-  if (
-    Number.isNaN(
-      date.getTime()
-    )
-  ) {
-    return stripTags(
-      dateString
-    );
-  }
-
-  return date
-    .toLocaleDateString(
-      "en-US",
-      {
-        month: "long",
-        day: "numeric",
-        year: "numeric"
-      }
-    );
+  return date.toLocaleDateString("en-US", {
+    month: "long",
+    day: "numeric",
+    year: "numeric"
+  });
 }
-
 
 function updateLastUpdated() {
-  if (!lastUpdatedElement) {
-    return;
-  }
+  if (!lastUpdatedElement) return;
 
-  if (!lastUpdatedAt) {
-    lastUpdatedElement
-      .textContent =
-        "Last updated: —";
-
-    return;
-  }
-
-  lastUpdatedElement
-    .textContent =
-      `Last updated: ${lastUpdatedAt.toLocaleString(
-        "en-US",
-        {
-          month: "short",
-          day: "numeric",
-          year: "numeric",
-          hour: "numeric",
-          minute: "2-digit"
-        }
-      )}`;
+  lastUpdatedElement.textContent = lastUpdatedAt
+    ? "Last updated: " + lastUpdatedAt.toLocaleString()
+    : "Last updated: —";
 }
-
-
-function escapeHTML(
-  value = ""
-) {
-  return String(value)
-    .replace(
-      /&/g,
-      "&amp;"
-    )
-    .replace(
-      /</g,
-      "&lt;"
-    )
-    .replace(
-      />/g,
-      "&gt;"
-    )
-    .replace(
-      /"/g,
-      "&quot;"
-    )
-    .replace(
-      /'/g,
-      "&#039;"
-    );
-}
-
-
-function escapeAttribute(
-  value = ""
-) {
-  return escapeHTML(
-    value
-  );
-}
-
 
 function togglePause() {
-  if (
-    settingsPanel &&
-    !settingsPanel
-      .classList
-      .contains(
-        "hidden"
-      )
-  ) {
+  if (!settingsPanel.classList.contains("hidden")) {
     return;
   }
 
-  paused =
-    !paused;
+  paused = !paused;
 
-  clearTimeout(
-    slideTimer
-  );
+  clearTimeout(slideTimer);
 
   if (paused) {
-    showPlayStateIcon(
-      "⏸",
-      false
-    );
+    showPlayStateIcon("⏸", false);
   } else {
-    showPlayStateIcon(
-      "▶",
-      true
-    );
-
+    showPlayStateIcon("▶", true);
     scheduleNextSlide();
   }
 }
 
+function showPlayStateIcon(icon, autoHide) {
+  clearTimeout(iconTimer);
 
-function showPlayStateIcon(
-  icon,
-  autoHide
-) {
-  if (!playStateIcon) {
-    return;
-  }
-
-  clearTimeout(
-    iconTimer
-  );
-
-  playStateIcon
-    .textContent =
-      icon;
-
-  playStateIcon
-    .classList
-    .remove(
-      "hidden"
-    );
+  playStateIcon.textContent = icon;
+  playStateIcon.classList.remove("hidden");
 
   if (autoHide) {
-    iconTimer =
-      setTimeout(
-        () => {
-          playStateIcon
-            .classList
-            .add(
-              "hidden"
-            );
-        },
-        1800
-      );
+    iconTimer = setTimeout(function () {
+      playStateIcon.classList.add("hidden");
+    }, 1800);
   }
 }
 
-
 function openSettings() {
-  clearTimeout(
-    slideTimer
-  );
+  clearTimeout(slideTimer);
 
-  if (!settingsPanel) {
-    return;
-  }
-
-  settingsPanel
-    .classList
-    .remove(
-      "hidden"
-    );
-
-  settingsPanel.style.display =
-    "flex";
-
-  settingsPanel.style.visibility =
-    "visible";
-
-  settingsPanel.style.opacity =
-    "1";
-
-  settingsPanel.style.zIndex =
-    "2147483647";
+  settingsPanel.classList.remove("hidden");
 
   populateSettingsUI();
 }
 
-
 function closeSettings() {
-  if (!settingsPanel) {
-    return;
-  }
+  settingsPanel.classList.add("hidden");
 
-  settingsPanel
-    .classList
-    .add(
-      "hidden"
-    );
-
-  settingsPanel.style.display =
-    "none";
+  applyVisualSettings();
 
   if (!paused) {
     scheduleNextSlide();
   }
 }
 
-
 function populateSettingsUI() {
-  document
-    .querySelectorAll(
-      "[data-mode]"
-    )
-    .forEach(
-      checkbox => {
-        checkbox.checked =
-          !!settings
-            .modes[
-              checkbox
-                .dataset
-                .mode
-            ];
-      }
-    );
-
-  if (
-    backgroundColor1Input
-  ) {
-    backgroundColor1Input.value =
-      settings.backgroundColor1;
-  }
-
-  if (
-    backgroundColor1Value
-  ) {
-    backgroundColor1Value.textContent =
-      settings
-        .backgroundColor1
-        .toUpperCase();
-  }
-
-  if (
-    backgroundColor2Input
-  ) {
-    backgroundColor2Input.value =
-      settings.backgroundColor2;
-  }
-
-  if (
-    backgroundColor2Value
-  ) {
-    backgroundColor2Value.textContent =
-      settings
-        .backgroundColor2
-        .toUpperCase();
-  }
-
-  if (
-    brightnessSlider
-  ) {
-    brightnessSlider.value =
-      settings.brightness;
-  }
-
-  if (
-    brightnessValue
-  ) {
-    brightnessValue.textContent =
-      `${settings.brightness}%`;
-  }
-
-  if (
-    slideDuration
-  ) {
-    slideDuration.value =
-      String(
-        settings.slideDuration
+  document.querySelectorAll("[data-mode]")
+    .forEach(function (checkbox) {
+      checkbox.checked = Boolean(
+        settings.modes[checkbox.dataset.mode]
       );
-  }
+    });
+
+  backgroundColor1Input.value =
+    settings.backgroundColor1;
+
+  backgroundColor2Input.value =
+    settings.backgroundColor2;
+
+  backgroundColor1Value.textContent =
+    settings.backgroundColor1.toUpperCase();
+
+  backgroundColor2Value.textContent =
+    settings.backgroundColor2.toUpperCase();
+
+  brightnessSlider.value = settings.brightness;
+
+  brightnessValue.textContent =
+    settings.brightness + "%";
+
+  slideDuration.value =
+    String(settings.slideDuration);
 
   updateLastUpdated();
 }
 
-
 function readSettingsFromUI() {
-  const modes =
-    {};
+  const modes = {};
 
-  document
-    .querySelectorAll(
-      "[data-mode]"
-    )
-    .forEach(
-      checkbox => {
-        modes[
-          checkbox.dataset.mode
-        ] =
-          checkbox.checked;
-      }
-    );
+  document.querySelectorAll("[data-mode]")
+    .forEach(function (checkbox) {
+      modes[checkbox.dataset.mode] =
+        checkbox.checked;
+    });
 
   settings = {
-    modes,
-
-    backgroundColor1:
-      backgroundColor1Input
-        ? backgroundColor1Input.value
-        : settings.backgroundColor1,
-
-    backgroundColor2:
-      backgroundColor2Input
-        ? backgroundColor2Input.value
-        : settings.backgroundColor2,
-
-    brightness:
-      brightnessSlider
-        ? Number(
-            brightnessSlider.value
-          )
-        : settings.brightness,
-
-    slideDuration:
-      slideDuration
-        ? Number(
-            slideDuration.value
-          )
-        : settings.slideDuration
+    modes: modes,
+    backgroundColor1: backgroundColor1Input.value,
+    backgroundColor2: backgroundColor2Input.value,
+    brightness: Number(brightnessSlider.value),
+    slideDuration: Number(slideDuration.value)
   };
 
-  top100SequenceIndex =
-    0;
+  top100SequenceIndex = 0;
 
   saveSettings();
-
   applyVisualSettings();
-
   buildSlideQueue();
-
   showSlide(0);
 }
 
+function hexLuminance(hex) {
+  const clean = String(hex).replace("#", "");
 
-function hexLuminance(
-  hex
-) {
-  const clean =
-    String(hex)
-      .replace(
-        "#",
-        ""
-      );
+  const r = parseInt(clean.substring(0, 2), 16);
+  const g = parseInt(clean.substring(2, 4), 16);
+  const b = parseInt(clean.substring(4, 6), 16);
 
-  const r =
-    parseInt(
-      clean.substring(
-        0,
-        2
-      ),
-      16
-    );
-
-  const g =
-    parseInt(
-      clean.substring(
-        2,
-        4
-      ),
-      16
-    );
-
-  const b =
-    parseInt(
-      clean.substring(
-        4,
-        6
-      ),
-      16
-    );
-
-  return (
-    0.299 * r +
-    0.587 * g +
-    0.114 * b
-  );
+  return 0.299 * r + 0.587 * g + 0.114 * b;
 }
 
-
-function getGradientTextColor(
-  color1,
-  color2
-) {
-  const average =
-    (
-      hexLuminance(
-        color1
-      ) +
-      hexLuminance(
-        color2
-      )
-    ) / 2;
+function getGradientTextColor(color1, color2) {
+  const average = (
+    hexLuminance(color1) +
+    hexLuminance(color2)
+  ) / 2;
 
   return average > 160
     ? "#111111"
     : "#ffffff";
 }
 
+function setVisualColors(color1, color2) {
+  const style = document.documentElement.style;
+
+  style.setProperty(
+    "--frame-background-1",
+    color1
+  );
+
+  style.setProperty(
+    "--frame-background-2",
+    color2
+  );
+
+  style.setProperty(
+    "--frame-text",
+    getGradientTextColor(color1, color2)
+  );
+}
 
 function applyVisualSettings() {
-  const textColor =
-    getGradientTextColor(
-      settings.backgroundColor1,
-      settings.backgroundColor2
-    );
+  setVisualColors(
+    settings.backgroundColor1,
+    settings.backgroundColor2
+  );
 
-  document.documentElement
-    .style
-    .setProperty(
-      "--frame-background-1",
-      settings.backgroundColor1
-    );
-
-  document.documentElement
-    .style
-    .setProperty(
-      "--frame-background-2",
-      settings.backgroundColor2
-    );
-
-  document.documentElement
-    .style
-    .setProperty(
-      "--frame-text",
-      textColor
-    );
-
-  document.documentElement
-    .style
-    .setProperty(
-      "--frame-brightness",
-      settings.brightness /
-      100
-    );
+  document.documentElement.style.setProperty(
+    "--frame-dim",
+    String(1 - settings.brightness / 100)
+  );
 }
-
 
 function previewGradient() {
-  const color1 =
-    backgroundColor1Input
-      ?.value ||
-    settings.backgroundColor1;
-
-  const color2 =
-    backgroundColor2Input
-      ?.value ||
-    settings.backgroundColor2;
-
-  document.documentElement
-    .style
-    .setProperty(
-      "--frame-background-1",
-      color1
-    );
-
-  document.documentElement
-    .style
-    .setProperty(
-      "--frame-background-2",
-      color2
-    );
-
-  document.documentElement
-    .style
-    .setProperty(
-      "--frame-text",
-      getGradientTextColor(
-        color1,
-        color2
-      )
-    );
+  setVisualColors(
+    backgroundColor1Input.value,
+    backgroundColor2Input.value
+  );
 }
 
+backgroundColor1Input.addEventListener(
+  "input",
+  function () {
+    backgroundColor1Value.textContent =
+      backgroundColor1Input.value.toUpperCase();
 
-backgroundColor1Input
-  ?.addEventListener(
-    "input",
-    () => {
-      backgroundColor1Value.textContent =
-        backgroundColor1Input
-          .value
-          .toUpperCase();
-
-      previewGradient();
-    }
-  );
-
-
-backgroundColor2Input
-  ?.addEventListener(
-    "input",
-    () => {
-      backgroundColor2Value.textContent =
-        backgroundColor2Input
-          .value
-          .toUpperCase();
-
-      previewGradient();
-    }
-  );
-
-
-brightnessSlider
-  ?.addEventListener(
-    "input",
-    () => {
-      brightnessValue.textContent =
-        `${brightnessSlider.value}%`;
-
-      document.documentElement
-        .style
-        .setProperty(
-          "--frame-brightness",
-          Number(
-            brightnessSlider.value
-          ) /
-          100
-        );
-    }
-  );
-
-
-document
-  .getElementById(
-    "saveSettings"
-  )
-  ?.addEventListener(
-    "click",
-    () => {
-      readSettingsFromUI();
-
-      closeSettings();
-    }
-  );
-
-
-document
-  .getElementById(
-    "closeSettings"
-  )
-  ?.addEventListener(
-    "click",
-    closeSettings
-  );
-
-
-document
-  .getElementById(
-    "resetSettings"
-  )
-  ?.addEventListener(
-    "click",
-    () => {
-      settings =
-        cloneSettings(
-          DEFAULT_SETTINGS
-        );
-
-      top100SequenceIndex =
-        0;
-
-      saveSettings();
-
-      applyVisualSettings();
-
-      populateSettingsUI();
-
-      buildSlideQueue();
-
-      showSlide(0);
-    }
-  );
-
-
-function handleSettingsTouch(
-  event
-) {
-  if (
-    settingsPanel &&
-    !settingsPanel
-      .classList
-      .contains(
-        "hidden"
-      )
-  ) {
-    return;
+    previewGradient();
   }
+);
 
+backgroundColor2Input.addEventListener(
+  "input",
+  function () {
+    backgroundColor2Value.textContent =
+      backgroundColor2Input.value.toUpperCase();
+
+    previewGradient();
+  }
+);
+
+brightnessSlider.addEventListener(
+  "input",
+  function () {
+    brightnessValue.textContent =
+      brightnessSlider.value + "%";
+
+    document.documentElement.style.setProperty(
+      "--frame-dim",
+      String(1 - Number(brightnessSlider.value) / 100)
+    );
+  }
+);
+
+$("saveSettings").addEventListener(
+  "click",
+  function () {
+    readSettingsFromUI();
+    closeSettings();
+  }
+);
+
+$("closeSettings").addEventListener(
+  "click",
+  closeSettings
+);
+
+$("resetSettings").addEventListener(
+  "click",
+  function () {
+    settings = cloneSettings(DEFAULT_SETTINGS);
+
+    top100SequenceIndex = 0;
+
+    saveSettings();
+    applyVisualSettings();
+    populateSettingsUI();
+    buildSlideQueue();
+    showSlide(0);
+  }
+);
+
+function handleSettingsTouch(event) {
   event.preventDefault();
-
   event.stopPropagation();
 
   openSettings();
 }
 
+settingsHotspot.addEventListener(
+  "touchstart",
+  handleSettingsTouch,
+  { passive: false }
+);
 
-if (settingsHotspot) {
-  settingsHotspot
-    .addEventListener(
-      "touchstart",
-      handleSettingsTouch,
-      {
-        passive: false
-      }
-    );
+settingsHotspot.addEventListener(
+  "click",
+  handleSettingsTouch
+);
 
-  settingsHotspot
-    .addEventListener(
-      "pointerdown",
-      handleSettingsTouch,
-      true
-    );
-
-  settingsHotspot
-    .addEventListener(
-      "mousedown",
-      handleSettingsTouch,
-      true
-    );
-
-  settingsHotspot
-    .addEventListener(
-      "click",
-      event => {
-        event.preventDefault();
-
-        event.stopPropagation();
-      }
-    );
-}
-
-
-document
-  .getElementById(
-    "display"
-  )
-  ?.addEventListener(
-    "click",
-    event => {
-      if (
-        event.target ===
-        settingsHotspot
-      ) {
-        return;
-      }
-
-      togglePause();
+$("display").addEventListener(
+  "click",
+  function (event) {
+    if (event.target === settingsHotspot) {
+      return;
     }
-  );
 
+    togglePause();
+  }
+);
 
 document.addEventListener(
   "contextmenu",
-  event =>
-    event.preventDefault()
+  function (event) {
+    event.preventDefault();
+  }
 );
 
+window.addEventListener("online", loadData);
+
+window.addEventListener("offline", function () {
+  if (!data) {
+    renderEmpty("Waiting for internet connection...");
+  }
+});
+
+// Start the frame.
 
 applyVisualSettings();
-
 populateSettingsUI();
 
+renderEmpty("Loading Henry's movies...");
+
+loadCachedData();
 loadData();
 
-
-setInterval(
-  loadData,
-  5 * 60 * 1000
-);
+setInterval(loadData, 5 * 60 * 1000);
