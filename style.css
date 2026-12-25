@@ -877,3 +877,86 @@ select {
 .creator-credit {
   font-weight: 700;
 }
+
+.stats-view {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: var(--frame-text);
+  font-size: min(2.2vw, 4vh);
+  font-variant-numeric: tabular-nums;
+}
+.stats-view h2 {
+  margin: 0 0 4vh;
+  text-transform: uppercase;
+  letter-spacing: .14em;
+  font-size: min(2vw, 4vh);
+}
+.stats-view p { margin: 0 0 3vh; font: min(3.6vw, 7vh) Georgia, serif; }
+.stats-view span { opacity: .78; }
+.ytd-pair { display: flex; width: 94%; }
+.ytd-pair > div { flex: 1; }
+.ytd-pair > div + div { border-left: 1px solid currentColor; }
+.ytd-pair strong, .runtime-total {
+  display: block;
+  font: min(17vw, 38vh)/1.2 Georgia, serif;
+  margin-bottom: 3vh;
+}
+.runtime-total small { font-size: .45em; opacity: .7; }
+.histogram {
+  display: flex;
+  width: 86%;
+  margin: 7vh 0;
+  border-bottom: 1px solid currentColor;
+}
+.bin {
+  position: relative;
+  height: 44vh;
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+.bin b { margin-bottom: 1vh; }
+.bin i, .year-ranks i {
+  display: block;
+  background: currentColor;
+  border-radius: .65vh .65vh 0 0;
+  flex: none;
+}
+.star-bins i { margin: 0 8%; }
+.release-bins i { margin: 0 6%; border-radius: 0; }
+.bin span {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding-top: 1.6vh;
+  font-size: min(1.8vw, 3.6vh);
+}
+.year-ranks ol { padding: 0; margin: 0; }
+.year-ranks li {
+  display: grid;
+  grid-template-columns: 5vw 9vw 37vw 12vw 12vw;
+  align-items: center;
+  gap: 2vw;
+  height: 9vh;
+  font-size: min(2.7vw, 5vh);
+}
+.year-ranks span { font-size: min(1.9vw, 3.5vh); }
+.year-ranks li > div { position: relative; }
+.year-ranks li > div::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: currentColor;
+  opacity: .15;
+  border-radius: 1vh;
+}
+.year-ranks i { height: 1.6vh; border-radius: 1vh; opacity: .7; }
+.year-ranks li:first-child i { opacity: 1; }

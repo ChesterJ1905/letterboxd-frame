@@ -3,6 +3,12 @@ const DEFAULT_SETTINGS = {
   modes: {
     random: true,
     recentReviews: true,
+    starHistogram: true,
+    watchTime: true,
+    yearToDate: true,
+    releaseHistogram: true,
+    bestYears: true,
+    worstYears: true,
     facts: true,
     topRated: true,
     recent: true,
@@ -134,6 +140,42 @@ function loadCachedData() {
   }
 }
 
+// The feed is a rolling window. Carry forward observed watches until the
+// next export replaces the snapshot, keeping the newest metadata on overlap.
+function retainHistory(incoming, previous) {
+  if (!incoming.exportedAt || !incoming.diary || !incoming.movies) return;
+  const same = previous && previous.username === incoming.username &&
+    previous.exportedAt === incoming.exportedAt;
+  const covered = (same && previous.coveredThrough) || Date.parse(incoming.exportedAt);
+  const start = incoming.feedStart;
+  incoming.coveredThrough = start ? incoming.fetchedAt : covered;
+  incoming.gapYears = same ? [...(previous.gapYears || [])] : [];
+  if (covered && (start || incoming.fetchedAt) > covered) {
+    const from = new Date(covered).getUTCFullYear();
+    const to = new Date(start || incoming.fetchedAt).getUTCFullYear();
+    for (let year = from; year <= to; year++) {
+      if (!incoming.gapYears.includes(year)) incoming.gapYears.push(year);
+    }
+  }
+  if (!same) return;
+  const filmKey = item => JSON.stringify([item.title, item.year]);
+  const watchKey = item => filmKey(item) + item.watchedDate;
+  const watches = new Map(incoming.diary.map(item => [watchKey(item), item]));
+  for (const entry of previous.diary || []) {
+    const current = watches.get(watchKey(entry));
+    if (!current) incoming.diary.push(entry);
+    else if (!current.runtime && entry.runtime) current.runtime = entry.runtime;
+  }
+  const movies = new Map(incoming.movies.map(item => [filmKey(item), item]));
+  for (const movie of previous.movies || []) {
+    const current = movies.get(filmKey(movie));
+    if (!current) incoming.movies.push(movie);
+    else if (movie.watchedDate && movie.watchedDate > (current.watchedDate || "")) {
+      Object.assign(current, movie);
+    }
+  }
+}
+
 async function loadData() {
   if (loadingData) return;
 
@@ -169,7 +211,10 @@ async function loadData() {
 
     const firstLoad = !data;
 
+    retainHistory(incoming, data);
+    retainLists(incoming, data);
     data = incoming;
+    if (!settingsPanel.classList.contains("hidden")) renderListSettings(true);
     lastUpdatedAt = new Date();
 
     saveCachedData();
@@ -267,6 +312,74 @@ function getRecentReviews() {
     .slice(0, 5);
 }
 
+function frameLists(source) {
+  if (!source?.yearIds) return [];
+  const years = Object.entries(source.yearIds).map(([name, id]) => ({
+    id, name, items: source.yearLists[name], year: true
+  }));
+  return [...(source.lists || []), ...years.sort((a, b) => b.name - a.name)];
+}
+
+function retainLists(incoming, old) {
+  if (!incoming.yearIds || !old?.yearIds || incoming.username !== old.username ||
+      incoming.listVersion !== old.listVersion) return;
+  const verified = new Set(incoming.verifiedLists);
+  const removed = new Set(incoming.removedLists);
+  const current = new Map(frameLists(incoming).map(list => [list.id, list]));
+  for (const list of frameLists(old)) {
+    if (!verified.has(list.id) && !removed.has(list.id)) current.set(list.id, list);
+  }
+  for (const id of old.removedLists || []) {
+    if (!verified.has(id)) {
+      current.delete(id);
+      removed.add(id);
+    }
+  }
+  incoming.removedLists = [...removed];
+  incoming.lists = [];
+  incoming.yearIds = {};
+  incoming.yearLists = {};
+  for (const list of current.values()) {
+    if (list.year) {
+      incoming.yearIds[list.name] = list.id;
+      incoming.yearLists[list.name] = list.items;
+    } else incoming.lists.push(list);
+  }
+  if (removed.has(incoming.top100Id)) incoming.top100 = [];
+  else if (!verified.has(incoming.top100Id)) incoming.top100 = old.top100;
+}
+
+function listMode(list) {
+  return "list:" + list.id;
+}
+
+function listEnabled(list) {
+  return Boolean(settings.modes[listMode(list)]);
+}
+
+function renderListSettings(keepEdits = false) {
+  const edits = new Map();
+  for (const id of ["publicLists", "yearListModes"]) {
+    const container = $(id);
+    if (keepEdits) container.querySelectorAll("input").forEach(input => {
+      edits.set(input.dataset.mode, input.checked);
+    });
+    container.textContent = "";
+  }
+  for (const list of frameLists(data)) {
+    const label = document.createElement("label");
+    label.className = "toggle-row";
+    const title = document.createElement("span");
+    title.textContent = list.name + " (" + list.items.length + ")";
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.dataset.mode = listMode(list);
+    input.checked = edits.get(input.dataset.mode) ?? listEnabled(list);
+    label.append(title, input);
+    $(list.year ? "yearListModes" : "publicLists").append(label);
+  }
+}
+
 function getAvailableYears() {
   const lists = data && data.yearLists
     ? data.yearLists
@@ -279,11 +392,8 @@ function getAvailableYears() {
 }
 
 function enabledModes() {
-  return Object.keys(settings.modes).filter(
-    function (name) {
-      return settings.modes[name];
-    }
-  );
+  return Object.keys(DEFAULT_SETTINGS.modes).filter(key => settings.modes[key])
+    .concat(frameLists(data).filter(listEnabled).map(listMode));
 }
 
 function isTop100OnlyMode() {
@@ -344,6 +454,13 @@ function buildSlideQueue() {
     slideQueue.push("recentReview");
   }
 
+  if (settings.modes.starHistogram) slideQueue.push("starHistogram");
+  if (settings.modes.watchTime) slideQueue.push("watchTime");
+  if (settings.modes.yearToDate) slideQueue.push("yearToDate");
+  if (settings.modes.releaseHistogram) slideQueue.push("releaseHistogram");
+  if (settings.modes.bestYears) slideQueue.push("bestYears");
+  if (settings.modes.worstYears) slideQueue.push("worstYears");
+
   if (settings.modes.facts) {
     slideQueue.push("factsOverview");
     slideQueue.push("factsActivity");
@@ -390,6 +507,10 @@ function buildSlideQueue() {
     getAvailableYears().length
   ) {
     slideQueue.push("yearRecap");
+  }
+
+  for (const list of frameLists(data)) {
+    if (listEnabled(list) && list.items.length) slideQueue.push(list);
   }
 
   if (!slideQueue.length) {
@@ -439,6 +560,24 @@ function showSlide(index) {
         );
         break;
 
+      case "starHistogram":
+        renderStarHistogram();
+        break;
+      case "watchTime":
+        renderWatchTime();
+        break;
+      case "yearToDate":
+        renderYearToDate();
+        break;
+      case "releaseHistogram":
+        renderReleaseHistogram();
+        break;
+      case "bestYears":
+        renderYearRanks(false);
+        break;
+      case "worstYears":
+        renderYearRanks(true);
+        break;
       case "factsOverview":
         renderFactsOverview();
         break;
@@ -490,7 +629,11 @@ function showSlide(index) {
         break;
 
       default:
-        renderEmpty("No movies available.");
+        if (type?.items) {
+          const film = slideQueue.length === 1
+            ? type.items[top100SequenceIndex++ % type.items.length] : pickRandom(type.items);
+          renderMovie(film, type.name, { listRank: film.position });
+        } else renderEmpty("No movies available.");
     }
   } catch (error) {
     console.error("Slide error:", error);
@@ -563,14 +706,14 @@ function renderMovie(movie, label, options) {
 
   let rankHTML = "";
 
-  if (options.top100Rank) {
+  if (options.top100Rank || options.listRank) {
     rankHTML = `
       <div class="top100-rank-callout">
         <span class="top100-number">
-          #${escapeHTML(options.top100Rank)}
+          #${escapeHTML(options.top100Rank || options.listRank)}
         </span>
         <span class="top100-rank-text">
-          BEST MOVIE OF ALL TIME
+          ${options.listRank ? "ON THIS LIST" : "BEST MOVIE OF ALL TIME"}
         </span>
       </div>
     `;
@@ -641,6 +784,141 @@ function valueOrDash(value) {
   return value === null || value === undefined
     ? "—"
     : value;
+}
+
+function frameToday() {
+  return new Intl.DateTimeFormat("sv-SE", { timeZone: "America/New_York" }).format(new Date());
+}
+
+function thisYearsDiary(today) {
+  const start = today.slice(0, 4) + "-01-01";
+  return (data.diary || []).filter(e => e.watchedDate >= start && e.watchedDate <= today);
+}
+
+function diaryNote(today) {
+  return data.gapYears?.includes(Number(today.slice(0, 4))) ? " · Partial diary" : "";
+}
+
+function renderYearToDate(today = frameToday()) {
+  const year = today.slice(0, 4);
+  const day = 1 + (Date.parse(today) - Date.parse(year + "-01-01")) / 86400000;
+  slideRoot.innerHTML = `
+    <section class="stats-view">
+      <h2>Year to date · ${year}${diaryNote(today)}</h2>
+      <div class="ytd-pair">
+        <div><strong>${thisYearsDiary(today).length}</strong>Movies watched</div>
+        <div><strong>${day}</strong>Day of the year</div>
+      </div>
+    </section>`;
+}
+
+function renderWatchTime(today = frameToday()) {
+  const entries = thisYearsDiary(today);
+  const known = entries.filter(e => Number.isFinite(e.runtime) && e.runtime > 0);
+  const total = known.reduce((sum, e) => sum + e.runtime, 0);
+  const missing = entries.length - known.length;
+  slideRoot.innerHTML = `
+    <section class="stats-view">
+      <h2>Watch time · ${today.slice(0, 4)}${diaryNote(today)}</h2>
+      <div class="runtime-total">${Math.floor(total / 60)}<small>h</small> ${total % 60}<small>m</small></div>
+      <p>${Math.floor(total / 1440)} days · ${Math.floor(total / 60) % 24} hours · ${total % 60} minutes</p>
+      <span>${known.length} logged watches${missing ? " · Missing runtimes for " + missing : " · Includes rewatches"}</span>
+    </section>`;
+}
+
+function validRating(rating) {
+  return rating >= 0.5 && rating <= 5 && Number.isInteger(rating * 2);
+}
+
+function renderStarHistogram(today = frameToday()) {
+  const bins = Array(10).fill(0);
+  let stars = 0, count = 0;
+  for (const { rating } of thisYearsDiary(today)) {
+    if (!validRating(rating)) continue;
+    bins[rating * 2 - 1]++;
+    stars += Number(rating);
+    count++;
+  }
+  const peak = Math.max(1, ...bins);
+  slideRoot.innerHTML = `
+    <section class="stats-view">
+      <h2>Star ratings · ${today.slice(0, 4)}${diaryNote(today)}</h2>
+      <p>${count ? count + " ratings · " + (stars / count).toFixed(2) + " ★ average" : "No ratings yet"}</p>
+      <div class="histogram star-bins">
+        ${bins.map((n, i) => `
+          <div class="bin"><b>${n}</b><i style="height:${100 * n / peak}%"></i>
+            <span>${(i + 1) / 2} ★</span></div>`).join("")}
+      </div>
+    </section>`;
+}
+
+// Curated years take precedence. Older cached responses use release years.
+function releaseStats() {
+  if (data.yearIds) {
+    return getAvailableYears().map(key => {
+      const items = data.yearLists[key];
+      const rated = items.filter(item => validRating(item.rating));
+      return { year: Number(key), films: items.length, rated: rated.length,
+        stars: rated.reduce((sum, item) => sum + Number(item.rating), 0) };
+    }).sort((a, b) => a.year - b.year);
+  }
+  const years = new Map();
+  for (const movie of getRealMovies()) {
+    const year = Number(movie.year);
+    const row = years.get(year) || { year, films: 0, rated: 0, stars: 0 };
+    row.films++;
+    if (validRating(movie.rating)) {
+      row.rated++;
+      row.stars += Number(movie.rating);
+    }
+    years.set(year, row);
+  }
+  return [...years.values()].sort((a, b) => a.year - b.year);
+}
+
+function renderReleaseHistogram() {
+  const rows = releaseStats();
+  if (!rows.length) return renderEmpty("No films with a release year yet.");
+  const peak = rows.reduce((a, b) => a.films > b.films ? a : b);
+  const counts = new Map(rows.map(row => [row.year, row.films]));
+  const first = rows[0].year;
+  const last = rows[rows.length - 1].year;
+  const step = [1, 2, 5, 10, 20, 25, 50].find(n => (last - first) / n <= 10);
+  const bars = [];
+  for (let year = first; year <= last; year++) {
+    const n = counts.get(year) || 0;
+    bars.push(`<div class="bin" aria-label="${year}, ${n} films">
+      <i style="height:${100 * n / peak.films}%"></i>
+      ${year % step === 0 ? "<span>" + year + "</span>" : ""}
+    </div>`);
+  }
+  slideRoot.innerHTML = `
+    <section class="stats-view">
+      <h2>Films by year · ${first}–${last}</h2>
+      <p>Most films · ${peak.year} · ${peak.films} films</p>
+      <div class="histogram release-bins">${bars.join("")}</div>
+    </section>`;
+}
+
+function rankedYears(worst) {
+  return releaseStats().filter(row => row.rated)
+    .map(row => ({ ...row, average: row.stars / row.rated }))
+    .sort((a, b) => (worst ? a.average - b.average : b.average - a.average) ||
+      b.rated - a.rated || b.year - a.year);
+}
+
+function renderYearRanks(worst) {
+  const rows = rankedYears(worst).slice(0, 8);
+  if (!rows.length) return renderEmpty("No rated movies yet.");
+  slideRoot.innerHTML = `
+    <section class="stats-view year-ranks">
+      <h2>${worst ? "Lowest" : "Highest"}-rated years</h2>
+      <ol>${rows.map(({ year, average, rated }, i) => `
+        <li><span>#${i + 1}</span><strong>${year}</strong>
+          <div><i style="width:${average * 20}%"></i></div>
+          <b>${average.toFixed(2)} ★</b><span>${rated} ${rated === 1 ? "film" : "films"}</span>
+        </li>`).join("")}</ol>
+    </section>`;
 }
 
 function renderFactsOverview() {
@@ -923,8 +1201,10 @@ function closeSettings() {
 }
 
 function populateSettingsUI() {
+  renderListSettings();
   document.querySelectorAll("[data-mode]")
     .forEach(function (checkbox) {
+      if (checkbox.dataset.mode.startsWith("list:")) return;
       checkbox.checked = Boolean(
         settings.modes[checkbox.dataset.mode]
       );

@@ -1,4 +1,6 @@
 import fs from "node:fs";
+import { feedLists, listData } from "../lists.mjs";
+import { addRuntimes } from "../runtimes.mjs";
 import path from "node:path";
 
 const USERNAME =
@@ -242,7 +244,7 @@ function parseRSS(xml) {
     );
 }
 
-async function getRSSMovies() {
+async function getRSSMovies(listLinks) {
   try {
     const response =
       await fetch(
@@ -265,9 +267,9 @@ async function getRSSMovies() {
       return [];
     }
 
-    return parseRSS(
-      await response.text()
-    );
+    const xml = await response.text();
+    listLinks.push(...feedLists(xml));
+    return parseRSS(xml);
 
   } catch (error) {
     console.error(
@@ -741,72 +743,6 @@ function calculateFacts(
   };
 }
 
-function buildSnapshotTop100(
-  snapshot,
-  movieMap
-) {
-  if (
-    !snapshot
-      .top100
-      ?.items
-  ) {
-    return [];
-  }
-
-  return snapshot
-    .top100
-    .items
-    .map(
-      (
-        item,
-        index
-      ) => {
-
-        const matching =
-          movieMap.get(
-            normalizeKey(
-              item.name,
-              item.year
-            )
-          );
-
-        return {
-          title:
-            stripHTML(
-              item.name
-            ),
-
-          year:
-            item.year,
-
-          position:
-            item.position ||
-            index + 1,
-
-          link:
-            item.url,
-
-          poster:
-            matching?.poster ||
-            item.poster ||
-            "",
-
-          rating:
-            matching?.rating ??
-            null,
-
-          review:
-            matching?.review ||
-            null,
-
-          watchedDate:
-            matching?.watchedDate ||
-            null
-        };
-      }
-    );
-}
-
 function getAttr(
   block,
   name
@@ -952,225 +888,6 @@ function parsePublicListHTML(
   return results;
 }
 
-async function getLiveTop100(
-  snapshot,
-  movieMap
-) {
-  const fallback =
-    buildSnapshotTop100(
-      snapshot,
-      movieMap
-    );
-
-  const listURL =
-    snapshot
-      .top100
-      ?.url;
-
-  if (!listURL) {
-    return fallback;
-  }
-
-  try {
-    const response =
-      await fetch(
-        listURL,
-        {
-          redirect:
-            "follow",
-
-          headers: {
-            "User-Agent":
-              "Mozilla/5.0 HenryMovieFrame/1.10",
-
-            Accept:
-              "text/html,application/xhtml+xml"
-          },
-
-          cache:
-            "no-store"
-        }
-      );
-
-    if (!response.ok) {
-      return fallback;
-    }
-
-    const live =
-      parsePublicListHTML(
-        await response.text(),
-        movieMap
-      );
-
-    return live.length >= 20
-      ? live.slice(
-          0,
-          100
-        )
-      : fallback;
-
-  } catch (error) {
-    console.error(
-      "Top 100 refresh failed:",
-      error
-    );
-
-    return fallback;
-  }
-}
-
-function buildYearLists(
-  snapshot,
-  movieMap,
-  movies
-) {
-  const result =
-    {};
-
-  const snapshotLists =
-    snapshot.yearLists ||
-    {};
-
-  const allYears =
-    new Set(
-      Object.keys(
-        snapshotLists
-      )
-    );
-
-  for (
-    const movie
-    of movies
-  ) {
-    if (movie.year) {
-      allYears.add(
-        String(
-          movie.year
-        )
-      );
-    }
-  }
-
-  for (
-    const year
-    of allYears
-  ) {
-    const list =
-      snapshotLists[year];
-
-    const items =
-      [];
-
-    const seen =
-      new Set();
-
-    if (
-      list?.items
-    ) {
-      for (
-        const item
-        of list.items
-      ) {
-        const key =
-          normalizeKey(
-            item.name,
-            item.year
-          );
-
-        const matching =
-          movieMap.get(key);
-
-        items.push({
-          title:
-            stripHTML(
-              item.name
-            ),
-
-          year:
-            item.year,
-
-          position:
-            item.position ||
-            items.length +
-            1,
-
-          link:
-            item.url,
-
-          poster:
-            matching?.poster ||
-            item.poster ||
-            "",
-
-          rating:
-            matching?.rating ??
-            null,
-
-          review:
-            matching?.review ||
-            null,
-
-          watchedDate:
-            matching?.watchedDate ||
-            null
-        });
-
-        seen.add(key);
-      }
-    }
-
-    const additions =
-      movies
-        .filter(
-          movie =>
-            String(
-              movie.year
-            ) ===
-              String(year) &&
-            !seen.has(
-              normalizeKey(
-                movie.title,
-                movie.year
-              )
-            )
-        )
-        .sort(
-          (a, b) =>
-            String(
-              b.watchedDate ||
-              ""
-            ).localeCompare(
-              String(
-                a.watchedDate ||
-                ""
-              )
-            )
-        );
-
-    for (
-      const movie
-      of additions
-    ) {
-      items.push({
-        ...movie,
-
-        position:
-          items.length +
-          1
-      });
-    }
-
-    if (
-      items.length
-    ) {
-      result[year] =
-        items;
-    }
-  }
-
-  return result;
-}
-
 async function getLiveFavorites(
   snapshot,
   movieMap
@@ -1255,8 +972,8 @@ export default async function handler(
     const snapshot =
       loadExportData();
 
-    const rssMovies =
-      await getRSSMovies();
+    const listLinks = [];
+    const rssMovies = await getRSSMovies(listLinks);
 
     const baseMovies =
       snapshot.movies.map(
@@ -1374,27 +1091,19 @@ export default async function handler(
         );
 
     const [
-      top100,
+      catalog,
       favorites
     ] =
       await Promise.all([
-        getLiveTop100(
-          snapshot,
-          movieMap
-        ),
+        listData(snapshot, movies, listLinks),
 
         getLiveFavorites(
           snapshot,
           movieMap
-        )
+        ),
+        addRuntimes(combinedDiary, today)
       ]);
 
-    const yearLists =
-      buildYearLists(
-        snapshot,
-        movieMap,
-        movies
-      );
 
     res.setHeader(
       "Cache-Control",
@@ -1424,15 +1133,18 @@ export default async function handler(
       diary:
         combinedDiary,
 
+      // Feed dates allow the frame to detect gaps after an export or an outage.
+      feedStart: rssMovies.map(item => Date.parse(item.pubDate))
+        .filter(Number.isFinite).sort((a, b) => a - b)[0] || null,
+      fetchedAt: Date.now(),
+
       topRated,
 
       worstRated,
 
       favorites,
 
-      top100,
-
-      yearLists,
+      ...catalog,
 
       yearAgoToday,
 
