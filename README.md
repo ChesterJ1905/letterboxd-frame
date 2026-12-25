@@ -5,6 +5,10 @@ At the bottom of Settings, choose Import ZIP and select Henry_Johnston’s origi
 
 The ZIP stays local. Missing poster and runtime lookups send public film IDs to /api/film-info. The frame combines the import with later feed events and continues checking public list edits. The bundled readers are fflate 0.8.2 and Papa Parse 5.5.3, with licenses in vendor/.
 
+## Slideshow order
+
+Shuffle Rotation is the default. Random Mode picks an enabled mode uniformly, then one of its slides uniformly. Random Slide draws from all slides in enabled modes with equal probability per slide. Empty modes are skipped. Both random settings draw independently, so repeats are possible. A film shown with different headings in two modes counts as two slides. Year Recap contributes one slide per year and Recently Watched contributes one grid.
+
 ## Slideshow statistics
 
 Ratings This Year uses diary dates. Watch Time This Year sums one runtime per review posted this year, using the export's review date and New York dates for live publication timestamps. Separate reviews of the same film each count once. Films by Year, Best Years, Worst Years and Year Recap use public lists named with four digits, such as 2027. Each list determines the year, even for films originally released in a different year. All entries contribute to film counts. Best and Worst Years require at least three films with star ratings. Only rated films contribute to averages. Ties favor more ratings and then the newer year. Recap shows the first eight films in list order.

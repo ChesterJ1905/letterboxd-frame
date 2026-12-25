@@ -19,12 +19,16 @@ const DEFAULT_SETTINGS = {
   backgroundColor1: "#0b1117",
   backgroundColor2: "#182d3d",
   brightness: 100,
+  playback: "rotation",
   slideDuration: 20000
 };
 
 let data = null;
 let settings = loadSettings();
 let slideQueue = [];
+let slideOptions = new Map();
+let modePools = [];
+let allSlides = [];
 let slideIndex = 0;
 let paused = false;
 let slideTimer = null;
@@ -50,6 +54,17 @@ const backgroundColor2Value = $("backgroundColor2Value");
 const brightnessSlider = $("brightnessSlider");
 const brightnessValue = $("brightnessValue");
 const slideDuration = $("slideDuration");
+const playback = $("playback");
+const playbackDescriptions = {
+  rotation: "Cycle through the selected screens in shuffled order. Top 100 plays in order when selected alone.",
+  mode: "Each enabled mode has an equal chance. A slide is picked at random from that mode.",
+  slide: "Each individual slide has an equal chance. Modes with more slides appear more often."
+};
+
+function describePlayback() {
+  $("playbackHelp").textContent = playbackDescriptions[playback.value];
+}
+playback.addEventListener("change", describePlayback);
 const lastUpdatedElement = $("lastUpdated");
 
 function cloneSettings(value) {
@@ -415,83 +430,60 @@ function shuffle(list) {
 
 function buildSlideQueue() {
   slideQueue = [];
-
+  slideOptions = new Map();
+  modePools = [];
+  allSlides = [];
   if (!data) return;
 
   const movies = getRealMovies();
-
-  if (settings.modes.random && movies.some(hasReview)) {
-    slideQueue.push("random");
+  const groups = new Map();
+  function add(mode, type, items = [null]) {
+    if (!settings.modes[mode] || !items.length) return;
+    const slides = items.map(item => ({ type, item }));
+    slideQueue.push(type);
+    slideOptions.set(type, slides);
+    if (!groups.has(mode)) groups.set(mode, []);
+    for (const slide of slides) groups.get(mode).push(slide);
   }
 
-  if (
-    settings.modes.recentReviews &&
-    getRecentReviews().length
-  ) {
-    slideQueue.push("recentReview");
-  }
-
-  if (settings.modes.starHistogram) slideQueue.push("starHistogram");
-  if (settings.modes.watchTime) slideQueue.push("watchTime");
-  if (settings.modes.releaseHistogram) slideQueue.push("releaseHistogram");
-  if (settings.modes.bestYears) slideQueue.push("bestYears");
-  if (settings.modes.worstYears) slideQueue.push("worstYears");
-
-  if (settings.modes.facts) {
-    slideQueue.push("factsOverview");
-    slideQueue.push("factsActivity");
-
-    if (getList("yearAgoToday").length) {
-      slideQueue.push("yearAgoToday");
+  add("random", "random", movies.filter(hasReview));
+  add("recentReviews", "recentReview", getRecentReviews());
+  add("starHistogram", "starHistogram");
+  add("watchTime", "watchTime");
+  if (settings.modes.releaseHistogram || settings.modes.bestYears || settings.modes.worstYears) {
+    const years = releaseStats();
+    if (years.length) add("releaseHistogram", "releaseHistogram");
+    if (years.some(row => row.rated >= 3)) {
+      add("bestYears", "bestYears");
+      add("worstYears", "worstYears");
     }
   }
+  add("facts", "factsOverview");
+  add("facts", "factsActivity");
+  add("facts", "yearAgoToday", getList("yearAgoToday"));
+  add("topRated", "topRated", getList("topRated"));
+  if (movies.some(movie => movie.poster)) add("recent", "recent");
+  add("favorites", "favorite", getList("favorites"));
+  add("top100", "top100", getSortedTop100());
+  add("worst", "worst", getList("worstRated"));
+  add("yearRecap", "yearRecap", getAvailableYears());
 
-  if (
-    settings.modes.topRated &&
-    getList("topRated").length
-  ) {
-    slideQueue.push("topRated");
-  }
+  modePools = [...groups.values()];
+  allSlides = modePools.flat();
+  if (!slideQueue.length) slideQueue.push("empty");
+  if (settings.playback === "rotation") shuffle(slideQueue);
+}
 
-  if (settings.modes.recent && movies.length) {
-    slideQueue.push("recent");
+function selectSlide(type) {
+  if (!allSlides.length) return { type: "empty" };
+  // A fresh draw on every advance, including when only one mode is enabled.
+  if (settings.playback === "mode") return pickRandom(pickRandom(modePools));
+  if (settings.playback === "slide") return pickRandom(allSlides);
+  const options = slideOptions.get(type);
+  if (type === "top100" && isTop100OnlyMode()) {
+    return options[top100SequenceIndex++ % options.length];
   }
-
-  if (
-    settings.modes.favorites &&
-    getList("favorites").length
-  ) {
-    slideQueue.push("favorite");
-  }
-
-  if (
-    settings.modes.top100 &&
-    getSortedTop100().length
-  ) {
-    slideQueue.push("top100");
-  }
-
-  if (
-    settings.modes.worst &&
-    getList("worstRated").length
-  ) {
-    slideQueue.push("worst");
-  }
-
-  if (
-    settings.modes.yearRecap &&
-    getAvailableYears().length
-  ) {
-    slideQueue.push("yearRecap");
-  }
-
-  if (!slideQueue.length) {
-    slideQueue.push("empty");
-  }
-
-  if (!isTop100OnlyMode()) {
-    shuffle(slideQueue);
-  }
+  return pickRandom(options);
 }
 
 function pickRandom(list) {
@@ -508,26 +500,26 @@ function showSlide(index) {
   if (!slideQueue.length) return;
 
   if (index >= slideQueue.length) {
-    buildSlideQueue();
+    if (settings.playback === "rotation") buildSlideQueue();
     index = 0;
   }
 
   slideIndex = index;
 
-  const type = slideQueue[slideIndex];
+  const { type, item } = selectSlide(slideQueue[slideIndex]);
 
   try {
     switch (type) {
       case "random":
         renderMovie(
-          pickRandom(getRealMovies().filter(hasReview)),
+          item,
           "RANDOM REVIEW"
         );
         break;
 
       case "recentReview":
         renderMovie(
-          pickRandom(getRecentReviews()),
+          item,
           "RECENT REVIEW"
         );
         break;
@@ -557,14 +549,14 @@ function showSlide(index) {
 
       case "yearAgoToday":
         renderMovie(
-          pickRandom(getList("yearAgoToday")),
+          item,
           "ONE YEAR AGO TODAY"
         );
         break;
 
       case "topRated":
         renderMovie(
-          pickRandom(getList("topRated")),
+          item,
           "TOP RATED"
         );
         break;
@@ -575,25 +567,25 @@ function showSlide(index) {
 
       case "favorite":
         renderMovie(
-          pickRandom(getList("favorites")),
+          item,
           "FAVORITE"
         );
         break;
 
       case "top100":
-        renderTop100();
+        renderMovie(item, "HENRY'S TOP 100", { top100Rank: item.position });
         break;
 
       case "worst":
         renderMovie(
-          pickRandom(getList("worstRated")),
+          item,
           "WORST MOVIES"
         );
         break;
 
       case "yearRecap":
         renderYearRecap(
-          pickRandom(getAvailableYears())
+          item
         );
         break;
 
@@ -619,32 +611,6 @@ function scheduleNextSlide() {
   slideTimer = setTimeout(function () {
     showSlide(slideIndex + 1);
   }, Number(settings.slideDuration) || 20000);
-}
-
-function renderTop100() {
-  const movies = getSortedTop100();
-
-  if (!movies.length) {
-    renderEmpty("No Top 100 movies found.");
-    return;
-  }
-
-  let movie;
-
-  if (isTop100OnlyMode()) {
-    if (top100SequenceIndex >= movies.length) {
-      top100SequenceIndex = 0;
-    }
-
-    movie = movies[top100SequenceIndex];
-    top100SequenceIndex++;
-  } else {
-    movie = pickRandom(movies);
-  }
-
-  renderMovie(movie, "HENRY'S TOP 100", {
-    top100Rank: movie.position
-  });
 }
 
 function posterURL(url, size) {
@@ -1200,6 +1166,8 @@ function populateSettingsUI() {
   brightnessValue.textContent =
     settings.brightness + "%";
 
+  playback.value = settings.playback;
+  describePlayback();
   slideDuration.value =
     String(settings.slideDuration);
 
@@ -1220,6 +1188,7 @@ function readSettingsFromUI() {
     backgroundColor1: backgroundColor1Input.value,
     backgroundColor2: backgroundColor2Input.value,
     brightness: Number(brightnessSlider.value),
+    playback: playback.value,
     slideDuration: Number(slideDuration.value)
   };
 

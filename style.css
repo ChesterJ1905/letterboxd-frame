@@ -806,6 +806,14 @@ select {
   width: 100%;
 }
 
+#playbackHelp {
+  margin: 10px 0 0;
+  color: #bcc9d5;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+#playback,
 #slideDuration {
   width: 100%;
 
