@@ -794,7 +794,7 @@ function renderWatchTime(today = frameToday()) {
   const missing = entries.length - known.length;
   slideRoot.innerHTML = `
     <section class="stats-view">
-      <h2>Watch time · ${year}${hasReviews && data.gapYears?.includes(Number(year)) ? " · Partial review history" : ""}</h2>
+      <h2>Watch time · ${year}</h2>
       <div class="runtime-total">${Math.floor(total / 60)}<small>h</small> ${total % 60}<small>m</small></div>
       <p>${Math.floor(total / 1440)} days · ${Math.floor(total / 60) % 24} hours · ${total % 60} minutes</p>
       <span>${entries.length} ${source}${missing ? " · Missing runtimes for " + missing : ""}</span>
