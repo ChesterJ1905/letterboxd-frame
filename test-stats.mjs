@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
-import handler from "./api/data.js";
+import handler, {reviewHistory} from "./api/data.js";
 
 const read = file => fs.readFileSync(file, "utf8");
 global.fetch = async () => ({ ok: false });
@@ -10,6 +10,11 @@ await handler({}, {
   setHeader() {}, status(n) { assert.equal(n, 200); return this; },
   json(value) { payload = value; }
 });
+const event = { id:"letterboxd-review-123", title:"Test", year:2020, pubDate:"2026-01-01T02:00:00Z" };
+const rows = reviewHistory({exportedAt:"2025-11-01"}, [event], [
+  event, {...event,id:"letterboxd-review-124",pubDate:"2026-01-01T06:00:00Z"},
+  {...event,id:"letterboxd-watch-125"}], new Map());
+assert.deepEqual(rows.map(row => row.postedDate), ["2025-12-31", "2026-01-01"]);
 const element = { addEventListener() {}, classList: { contains: () => true } };
 const context = vm.createContext({
   document: { ...element, getElementById: () => element,
@@ -17,6 +22,49 @@ const context = vm.createContext({
   window: element, payload, assert, clearTimeout() {}, setTimeout() {},
   console: { error(...args) { throw Error(args.join(" ")); } }
 });
+
+import {createRequire} from "node:module";
+const require = createRequire(import.meta.url);
+const fflate = require("./vendor/fflate.min.js");
+const Papa = require("./vendor/papaparse.min.js");
+Object.assign(context, {fflate, Papa, TextDecoder});
+const importer = vm.runInContext(read("frame-import.js") + ";FrameImport", context);
+const files = {
+  "profile.csv": "Username,Email Address,Favorite Films\nHenry_Johnston,private@example.org,https://boxd.it/test",
+  "watched.csv": "Name,Year,Letterboxd URI\nNew Film,2026,https://boxd.it/test",
+  "ratings.csv": "Name,Year,Letterboxd URI,Rating\nNew Film,2026,https://boxd.it/test,4.5",
+  "watchlist.csv": "Name,Year,Letterboxd URI\n",
+  "diary.csv": "Date,Name,Year,Letterboxd URI,Watched Date,Rating,Rewatch\n2026-11-02,New Film,2026,https://boxd.it/rev,2026-11-01,4.5,",
+  "reviews.csv": 'Date,Name,Year,Letterboxd URI,Watched Date,Rating,Review\n2026-11-02,New Film,2026,https://boxd.it/rev,2026-11-01,4.5,"Good, really\ngood!"',
+  "deleted/reviews.csv": "ignored",
+  "lists/2026.csv": "Letterboxd list export v7\nName,URL\n2026,https://boxd.it/year\n\nPosition,Name,Year,URL\n1,New Film,2026,https://boxd.it/test"
+};
+function zipFixture(csv) {
+  return fflate.zipSync(Object.fromEntries(Object.entries(csv).map(([path, text]) =>
+    ["export/" + path, fflate.strToU8(text)])));
+}
+const name = "letterboxd-henry_johnston-2026-12-20-14-30-utc.zip";
+const local = importer.readExport(zipFixture(files), name);
+assert.equal(local.reviews.length, 1);
+assert.equal(local.reviews[0].review, "Good, really\ngood!");
+assert.ok(!JSON.stringify(local).includes("private@example.org"));
+assert.throws(() => importer.readExport(zipFixture({...files, "profile.csv":"Username\nOther"}),name), /Henry/);
+assert.throws(() => importer.readExport(new Uint8Array(10),name));
+const recent = {id:"letterboxd-review-77", title:"Later", year:2026,
+  pubDate:"2026-12-22T18:00:00Z", watchedDate:"2026-12-22", rating:5, runtime:90};
+const server = {movies:[{title:"New Film",year:2026,link:"https://boxd.it/test",runtime:120}],
+  reviewEvents:[{...recent,id:"letterboxd-review-76",pubDate:"2026-11-02T16:00:00Z"},recent],feedMovies:[recent]};
+const merged = importer.merge(local,server,null,"2026-12-25");
+const again = importer.merge(local,server,merged,"2026-12-25");
+assert.equal(again.reviewEvents.length,2);
+assert.equal(again.diary.length,2);
+assert.equal(again.facts.thisYear,2);
+assert.equal(again.yearLists["2026"][0].rating,4.5);
+assert.equal(again.favorites.length,1);
+assert.equal(again.reviewEvents[0].runtime,120);
+assert.equal(again.reviewEvents[1].runtime,90);
+console.log("Letterboxd ZIP, account check, CSV quoting, lists and live refresh passed.");
+
 const modes = ["starHistogram", "watchTime", "releaseHistogram", "bestYears", "worstYears"];
 for (const mode of modes) assert.ok(read("index.html").includes('data-mode="' + mode + '"'));
 assert.doesNotMatch(read("index.html"), /yearToDate|Letterboxd Lists|yearListModes/);
@@ -80,7 +128,15 @@ vm.runInContext(read("script.js").split("// Start the frame.")[0] + `
   assert.ok(slideRoot.innerHTML.includes("2 ratings"));
   assert.ok(slideRoot.innerHTML.includes("2.75"));
   assert.equal(slideRoot.innerHTML.split('class="bin"').length - 1, 10);
+  data.reviewEvents = [
+    {postedDate:"2026-01-01",watchedDate:"2025-12-31",runtime:110},
+    {postedDate:"2026-07-19",runtime:90},
+    {postedDate:"2026-07-19",runtime:null},
+    {postedDate:"2025-12-31",watchedDate:"2026-01-01",runtime:125},
+    {postedDate:"2026-07-20",runtime:30}
+  ];
   renderWatchTime("2026-07-19");
+  assert.ok(slideRoot.innerHTML.includes("3 reviews posted in 2026"));
   assert.ok(slideRoot.innerHTML.includes("3<small>h</small> 20<small>m"));
   assert.ok(slideRoot.innerHTML.includes("Missing runtimes for 1"));
 `, context);

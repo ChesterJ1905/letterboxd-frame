@@ -158,6 +158,12 @@ function retainHistory(incoming, previous) {
     }
   }
   if (!same) return;
+  const reviews = new Map((previous.reviewEvents || []).map(row => [row.id, row]));
+  for (const row of incoming.reviewEvents || []) {
+    if (!row.runtime) row.runtime = reviews.get(row.id)?.runtime || null;
+    reviews.set(row.id, row);
+  }
+  incoming.reviewEvents = [...reviews.values()];
   const filmKey = item => JSON.stringify([item.title, item.year]);
   const watchKey = item => filmKey(item) + item.watchedDate;
   const watches = new Map(incoming.diary.map(item => [watchKey(item), item]));
@@ -203,7 +209,7 @@ async function loadData() {
       throw new Error("Server returned " + response.status);
     }
 
-    const incoming = await response.json();
+    let incoming = await response.json();
 
     if (!incoming || typeof incoming !== "object") {
       throw new Error("Invalid movie data");
@@ -211,13 +217,17 @@ async function loadData() {
 
     const firstLoad = !data;
 
-    retainHistory(incoming, data);
     retainLists(incoming, data);
+    if (localExport && Date.parse(localExport.exportedAt) >= Date.parse(incoming.exportedAt)) {
+      incoming = FrameImport.merge(localExport, incoming, data, frameToday());
+    }
+    retainHistory(incoming, data);
     restoreRuntimes(incoming);
     data = incoming;
     lastUpdatedAt = new Date();
 
     saveCachedData();
+    enrichImportedMovies(incoming);
     updateLastUpdated();
 
     if (firstLoad || !slideQueue.length) {
@@ -766,22 +776,25 @@ function restoreRuntimes(source) {
     if (film.link) byLink.set(film.link, film.runtime);
     if (film.title && film.year) byFilm.set(key(film), film.runtime);
   }
-  for (const entry of source.diary || []) {
+  for (const entry of [...(source.diary || []), ...(source.reviewEvents || [])]) {
     if (!entry.runtime) entry.runtime = byLink.get(entry.link) || byFilm.get(key(entry)) || null;
   }
 }
 
 function renderWatchTime(today = frameToday()) {
-  const entries = thisYearsDiary(today);
+  if (!data.reviewEvents) return renderEmpty("Waiting for review dates...");
+  const year = today.slice(0, 4);
+  const entries = data.reviewEvents.filter(row =>
+    row.postedDate >= year + "-01-01" && row.postedDate <= today);
   const known = entries.filter(e => Number.isFinite(e.runtime) && e.runtime > 0);
   const total = known.reduce((sum, e) => sum + e.runtime, 0);
   const missing = entries.length - known.length;
   slideRoot.innerHTML = `
     <section class="stats-view">
-      <h2>Watch time · ${today.slice(0, 4)}${diaryNote(today)}</h2>
+      <h2>Watch time · ${year}${data.gapYears?.includes(Number(year)) ? " · Partial review history" : ""}</h2>
       <div class="runtime-total">${Math.floor(total / 60)}<small>h</small> ${total % 60}<small>m</small></div>
       <p>${Math.floor(total / 1440)} days · ${Math.floor(total / 60) % 24} hours · ${total % 60} minutes</p>
-      <span>${known.length} logged watches${missing ? " · Missing runtimes for " + missing : " · Includes rewatches"}</span>
+      <span>${entries.length} reviews posted in ${year}${missing ? " · Missing runtimes for " + missing : ""}</span>
     </section>`;
 }
 
@@ -1379,6 +1392,59 @@ window.addEventListener("offline", function () {
   }
 });
 
+const importInput = $("letterboxdZip");
+const importStatus = $("importStatus");
+let localExport = FrameImport.saved();
+
+function importSummary() {
+  if (!localExport) return;
+  const date = localExport.exportedAt.slice(0, 10);
+  importStatus.textContent = "Imported " + date + " export · " + localExport.diary.length +
+    " diary entries · " + localExport.reviews.length + " reviews";
+}
+
+function enrichImportedMovies(current) {
+  if (!current?.imported) return;
+  FrameImport.enrich(current, () => current === data, () => {
+    saveCachedData();
+  });
+}
+
+async function importLetterboxd(file) {
+  if (!file || importInput.disabled) return;
+  importInput.disabled = true;
+  importStatus.textContent = "Reading Letterboxd export…";
+  try {
+    if (file.size > 32 * 1024 * 1024) throw Error("Select a ZIP smaller than 32 MB.");
+    const snapshot = FrameImport.readExport(new Uint8Array(await file.arrayBuffer()), file.name, file.lastModified);
+    if (Date.parse(snapshot.exportedAt) < Date.parse(data?.exportedAt || localExport?.exportedAt)) {
+      throw Error("This ZIP is older than the current history. Choose a newer export.");
+    }
+    const next = FrameImport.merge(snapshot, data || {}, data, frameToday());
+    retainHistory(next, null);
+    restoreRuntimes(next);
+    FrameImport.save(snapshot);
+    localExport = snapshot;
+    data = next;
+    lastUpdatedAt = new Date();
+    top100SequenceIndex = 0;
+    saveCachedData();
+    updateLastUpdated();
+    buildSlideQueue();
+    showSlide(0);
+    importSummary();
+    enrichImportedMovies(next);
+  } catch (error) {
+    importStatus.textContent = error.message || "Could not read the ZIP. Try a fresh Letterboxd export.";
+  } finally {
+    importInput.value = "";
+    importInput.disabled = false;
+  }
+}
+
+importInput.addEventListener("change", () => importLetterboxd(importInput.files[0]));
+importSummary();
+
 // Start the frame.
 
 applyVisualSettings();
@@ -1386,7 +1452,11 @@ populateSettingsUI();
 
 renderEmpty("Loading Henry's movies...");
 
-loadCachedData();
+if (!loadCachedData() && localExport) {
+  data = FrameImport.merge(localExport, {}, null, frameToday());
+  buildSlideQueue();
+  showSlide(0);
+}
 loadData();
 
 setInterval(loadData, 5 * 60 * 1000);

@@ -32,8 +32,10 @@ export function attachKnownRuntimes(entries) {
 }
 
 export async function addRuntimes(diary, today, backfill = false) {
-  const entries = backfill ? diary : diary.filter(e =>
-    e.watchedDate?.startsWith(today.slice(0, 4) + "-") && e.watchedDate <= today);
+  const entries = backfill ? diary : diary.filter(e => {
+    const day = e.postedDate || e.watchedDate;
+    return day?.startsWith(today.slice(0, 4) + "-") && day <= today;
+  });
   const urls = [...new Set(entries.map(e => filmURL(e.link)))].filter(url => url && !known[url] && !cache.has(url));
   const deadline = backfill ? null : AbortSignal.timeout(4000);
   async function worker() {

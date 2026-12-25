@@ -214,6 +214,7 @@ function parseRSSItem(itemXML) {
   }
 
   return {
+    id: getTag(itemXML, "guid"),
     title: stripHTML(title),
     year: Number(year) || year || null,
     watchedDate: watchedDate || null,
@@ -964,6 +965,29 @@ async function getLiveFavorites(
   }
 }
 
+const reviewDay = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/New_York" });
+
+// A review is a distinct event, even if Henry reviews the same film twice.
+export function reviewHistory(snapshot, archived, feed, movieMap) {
+  const reviews = new Map();
+  for (const row of snapshot.reviews || []) {
+    if (!row.date || !row.entryUrl) continue;
+    const title = stripHTML(row.name);
+    const movie = movieMap.get(normalizeKey(title, row.year));
+    reviews.set(row.entryUrl, {
+      id: row.entryUrl, title, year: row.year, postedDate: row.date, link: movie?.link
+    });
+  }
+  const cutoff = Date.parse(snapshot.exportedAt);
+  for (const row of [...archived, ...feed]) {
+    const timestamp = Date.parse(row.pubDate);
+    if (!Number.isFinite(timestamp) || timestamp <= cutoff || !row.id?.startsWith("letterboxd-review-")) continue;
+    const { id, title, year, pubDate, link } = row;
+    reviews.set(id, { id, title, year, pubDate, link, postedDate: reviewDay.format(timestamp) });
+  }
+  return [...reviews.values()];
+}
+
 export default async function handler(
   req,
   res
@@ -998,6 +1022,9 @@ export default async function handler(
           ]
         )
       );
+
+    const archived = JSON.parse(fs.readFileSync(path.join(process.cwd(), "data", "review-events.json"), "utf8"));
+    const reviewEvents = reviewHistory(snapshot, archived, rssMovies, movieMap);
 
     const combinedDiary =
       mergeDiary(
@@ -1101,7 +1128,7 @@ export default async function handler(
           snapshot,
           movieMap
         ),
-        addRuntimes(combinedDiary, today)
+        addRuntimes([...reviewEvents, ...combinedDiary], today)
       ]);
 
 
@@ -1136,6 +1163,8 @@ export default async function handler(
 
       diary:
         combinedDiary,
+      reviewEvents,
+      feedMovies: rssMovies,
 
       // Feed dates allow the frame to detect gaps after an export or an outage.
       feedStart: rssMovies.map(item => Date.parse(item.pubDate))
