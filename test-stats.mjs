@@ -125,8 +125,14 @@ vm.runInContext(read("script.js").split("// Start the frame.")[0] + `
   assert.ok(slideRoot.innerHTML.includes("1972"));
   assert.equal(slideRoot.innerHTML.split('class="bin"').length - 1, 4);
   renderStarHistogram("2026-07-19");
+  assert.ok(slideRoot.innerHTML.includes("Waiting for the 2026 list"));
+  data.yearLists = {2026:[{year:2025,rating:4,watchCount:3},{year:2026,rating:5},{rating:null}],2027:[{rating:1}]};
+  renderStarHistogram("2027-01-01");
+  assert.ok(slideRoot.innerHTML.includes("1.00 ★ average"));
+  renderStarHistogram("2026-07-19");
+  assert.equal(slideRoot.innerHTML.split("<b>1</b>").length - 1, 2);
   assert.ok(slideRoot.innerHTML.includes("2 ratings"));
-  assert.ok(slideRoot.innerHTML.includes("2.75"));
+  assert.ok(slideRoot.innerHTML.includes("4.50 ★ average"));
   assert.equal(slideRoot.innerHTML.split('class="bin"').length - 1, 10);
   renderWatchTime("2026-07-19");
   assert.ok(slideRoot.innerHTML.includes("Estimated from watch dates"));

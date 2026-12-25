@@ -774,7 +774,9 @@ function validRating(rating) {
 function renderStarHistogram(today = frameToday()) {
   const bins = Array(10).fill(0);
   let stars = 0, count = 0;
-  for (const { rating } of thisYearsDiary(today)) {
+  const year = today.slice(0, 4);
+  const list = data?.yearLists?.[year];
+  for (const { rating } of list || []) {
     if (!validRating(rating)) continue;
     bins[rating * 2 - 1]++;
     stars += Number(rating);
@@ -783,8 +785,8 @@ function renderStarHistogram(today = frameToday()) {
   const peak = Math.max(1, ...bins);
   slideRoot.innerHTML = `
     <section class="stats-view">
-      <h2>Star ratings · ${today.slice(0, 4)}</h2>
-      <p>${count ? count + " ratings · " + (stars / count).toFixed(2) + " ★ average" : "No ratings yet"}</p>
+      <h2>Star ratings · ${year} list</h2>
+      <p>${count ? count + " ratings · " + (stars / count).toFixed(2) + " ★ average" : list ? "No ratings yet" : "Waiting for the " + year + " list"}</p>
       <div class="histogram star-bins">
         ${bins.map((n, i) => `
           <div class="bin"><b>${n}</b><i style="height:${100 * n / peak}%"></i>
