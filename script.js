@@ -163,7 +163,7 @@ function retainHistory(incoming, previous) {
     if (!row.runtime) row.runtime = reviews.get(row.id)?.runtime || null;
     reviews.set(row.id, row);
   }
-  incoming.reviewEvents = [...reviews.values()];
+  if (Array.isArray(incoming.reviewEvents) || reviews.size) incoming.reviewEvents = [...reviews.values()];
   const filmKey = item => JSON.stringify([item.title, item.year]);
   const watchKey = item => filmKey(item) + item.watchedDate;
   const watches = new Map(incoming.diary.map(item => [watchKey(item), item]));
@@ -216,6 +216,7 @@ async function loadData() {
     }
 
     const firstLoad = !data;
+    const showingWatchTime = slideRoot.querySelector(".runtime-total");
 
     retainLists(incoming, data);
     if (localExport && Date.parse(localExport.exportedAt) >= Date.parse(incoming.exportedAt)) {
@@ -230,12 +231,10 @@ async function loadData() {
     enrichImportedMovies(incoming);
     updateLastUpdated();
 
-    if (firstLoad || !slideQueue.length) {
-      buildSlideQueue();
-      showSlide(0);
-    } else {
-      buildSlideQueue();
-    }
+    const needsSlide = firstLoad || !slideQueue.length;
+    buildSlideQueue();
+    if (needsSlide) showSlide(0);
+    else if (showingWatchTime) renderWatchTime();
 
   } catch (error) {
     console.error("Movie data error:", error);
@@ -782,19 +781,23 @@ function restoreRuntimes(source) {
 }
 
 function renderWatchTime(today = frameToday()) {
-  if (!data.reviewEvents) return renderEmpty("Waiting for review dates...");
   const year = today.slice(0, 4);
-  const entries = data.reviewEvents.filter(row =>
-    row.postedDate >= year + "-01-01" && row.postedDate <= today);
+  // A pre-upgrade cache only has watch dates. Keep that estimate separate
+  // from review totals so a watch never contributes twice.
+  const hasReviews = Array.isArray(data.reviewEvents);
+  const entries = hasReviews
+    ? data.reviewEvents.filter(row => row.postedDate >= year + "-01-01" && row.postedDate <= today)
+    : thisYearsDiary(today);
+  const source = hasReviews ? "reviews posted in " + year : "diary entries · Estimated from watch dates";
   const known = entries.filter(e => Number.isFinite(e.runtime) && e.runtime > 0);
   const total = known.reduce((sum, e) => sum + e.runtime, 0);
   const missing = entries.length - known.length;
   slideRoot.innerHTML = `
     <section class="stats-view">
-      <h2>Watch time · ${year}${data.gapYears?.includes(Number(year)) ? " · Partial review history" : ""}</h2>
+      <h2>Watch time · ${year}${hasReviews && data.gapYears?.includes(Number(year)) ? " · Partial review history" : ""}</h2>
       <div class="runtime-total">${Math.floor(total / 60)}<small>h</small> ${total % 60}<small>m</small></div>
       <p>${Math.floor(total / 1440)} days · ${Math.floor(total / 60) % 24} hours · ${total % 60} minutes</p>
-      <span>${entries.length} reviews posted in ${year}${missing ? " · Missing runtimes for " + missing : ""}</span>
+      <span>${entries.length} ${source}${missing ? " · Missing runtimes for " + missing : ""}</span>
     </section>`;
 }
 
@@ -884,7 +887,7 @@ function renderYearRanks(worst) {
   if (!rows.length) return renderEmpty("No years with at least 3 rated films yet.");
   slideRoot.innerHTML = `
     <section class="stats-view year-ranks">
-      <h2>${worst ? "Lowest" : "Highest"}-rated years · 3+ ratings</h2>
+      <h2>${worst ? "Lowest" : "Highest"}-rated years</h2>
       <ol>${rows.map(({ year, average, rated }, i) => `
         <li><span>#${i + 1}</span><strong>${year}</strong>
           <div><i style="width:${average * 20}%"></i></div>

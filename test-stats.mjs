@@ -128,6 +128,12 @@ vm.runInContext(read("script.js").split("// Start the frame.")[0] + `
   assert.ok(slideRoot.innerHTML.includes("2 ratings"));
   assert.ok(slideRoot.innerHTML.includes("2.75"));
   assert.equal(slideRoot.innerHTML.split('class="bin"').length - 1, 10);
+  renderWatchTime("2026-07-19");
+  assert.ok(slideRoot.innerHTML.includes("Estimated from watch dates"));
+  assert.ok(slideRoot.innerHTML.includes("3<small>h</small> 20<small>m"));
+  data.reviewEvents = [];
+  renderWatchTime("2026-07-19");
+  assert.ok(slideRoot.innerHTML.includes("0 reviews posted"));
   data.reviewEvents = [
     {postedDate:"2026-01-01",watchedDate:"2025-12-31",runtime:110},
     {postedDate:"2026-07-19",runtime:90},
