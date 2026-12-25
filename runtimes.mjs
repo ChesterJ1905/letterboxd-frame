@@ -24,8 +24,16 @@ async function fetchMinutes(url, signal) {
   }
 }
 
+export function attachKnownRuntimes(entries) {
+  for (const entry of entries) {
+    const url = filmURL(entry.link);
+    entry.runtime = known[url] || cache.get(url) || entry.runtime || null;
+  }
+}
+
 export async function addRuntimes(diary, today, backfill = false) {
-  const entries = diary.filter(e => e.watchedDate?.startsWith(today.slice(0, 4) + "-") && e.watchedDate <= today);
+  const entries = backfill ? diary : diary.filter(e =>
+    e.watchedDate?.startsWith(today.slice(0, 4) + "-") && e.watchedDate <= today);
   const urls = [...new Set(entries.map(e => filmURL(e.link)))].filter(url => url && !known[url] && !cache.has(url));
   const deadline = backfill ? null : AbortSignal.timeout(4000);
   async function worker() {
@@ -36,13 +44,10 @@ export async function addRuntimes(diary, today, backfill = false) {
     }
   }
   await Promise.all(Array.from({ length: 4 }, worker));
-  for (const entry of entries) {
-    const url = filmURL(entry.link);
-    entry.runtime = known[url] || cache.get(url) || null;
-  }
+  attachKnownRuntimes(diary);
   if (backfill) {
     for (const [url, minutes] of cache) known[url] = minutes;
     fs.writeFileSync(file, JSON.stringify(known, Object.keys(known).sort(), 2) + "\n");
-    console.log(entries.length, "watches. Missing:", entries.filter(e => !e.runtime).map(e => e.title));
+    console.log(entries.length, "entries. Missing:", entries.filter(e => !e.runtime).map(e => e.title));
   }
 }

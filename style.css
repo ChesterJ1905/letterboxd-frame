@@ -897,10 +897,7 @@ select {
 }
 .stats-view p { margin: 0 0 3vh; font: min(3.6vw, 7vh) Georgia, serif; }
 .stats-view span { opacity: .78; }
-.ytd-pair { display: flex; width: 94%; }
-.ytd-pair > div { flex: 1; }
-.ytd-pair > div + div { border-left: 1px solid currentColor; }
-.ytd-pair strong, .runtime-total {
+.runtime-total {
   display: block;
   font: min(17vw, 38vh)/1.2 Georgia, serif;
   margin-bottom: 3vh;

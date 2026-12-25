@@ -17,8 +17,9 @@ const context = vm.createContext({
   window: element, payload, assert, clearTimeout() {}, setTimeout() {},
   console: { error(...args) { throw Error(args.join(" ")); } }
 });
-const modes = ["starHistogram", "watchTime", "yearToDate", "releaseHistogram", "bestYears", "worstYears"];
+const modes = ["starHistogram", "watchTime", "releaseHistogram", "bestYears", "worstYears"];
 for (const mode of modes) assert.ok(read("index.html").includes('data-mode="' + mode + '"'));
+assert.doesNotMatch(read("index.html"), /yearToDate|Letterboxd Lists|yearListModes/);
 context.modes = modes;
 vm.runInContext(read("script.js").split("// Start the frame.")[0] + `
   const first = { username:"Henry", exportedAt:"2026-10-07", feedStart:Date.parse("2026-12-16"),
@@ -36,7 +37,15 @@ vm.runInContext(read("script.js").split("// Start the frame.")[0] + `
   retainHistory(fresh, first);
   assert.equal(fresh.diary.length, 0);
   assert.equal(fresh.gapYears.length, 0);
+  const cached = { diary: [{title:"Recent",year:2026,runtime:null}],
+    yearLists: {2026:[{title:"Recent",year:2026,runtime:88}]} };
+  restoreRuntimes(cached);
+  assert.equal(cached.diary[0].runtime,88);
+  settings.modes = { yearToDate:true, "list:old":true, facts:true };
   data = payload;
+  buildSlideQueue();
+  assert.ok(!slideQueue.includes("yearToDate"));
+  assert.equal(enabledModes().join(), "facts");
   for (const mode of modes) {
     settings.modes = { [mode]: true };
     buildSlideQueue();
@@ -49,7 +58,10 @@ vm.runInContext(read("script.js").split("// Start the frame.")[0] + `
   assert.ok(!slideQueue.some(mode => modes.includes(mode)));
   data = { movies: [
     {title:"A", year:1972, rating:5, watchCount:4}, {title:"B", year:1972, rating:3},
-    {title:"C", year:1972, rating:null}, {title:"D", year:1975, rating:1}
+    {title:"C", year:1972, rating:4}, {title:"D", year:1975, rating:1},
+    {title:"E", year:1975, rating:2}, {title:"F", year:1975, rating:3},
+    {title:"G", year:1973, rating:5}, {title:"H", year:1973, rating:5},
+    {title:"I", year:1973, rating:null}
   ], diary: [
     {watchedDate:"2025-12-31", rating:1, runtime:150},
     {watchedDate:"2026-01-01", rating:0.5, runtime:100},
@@ -57,17 +69,13 @@ vm.runInContext(read("script.js").split("// Start the frame.")[0] + `
     {watchedDate:"2026-07-19", rating:null, runtime:null},
     {watchedDate:"2026-07-20", rating:2, runtime:100}
   ]};
+  assert.equal(rankedYears(false).length, 2);
   assert.equal(rankedYears(false)[0].year, 1972);
   assert.equal(rankedYears(false)[0].average, 4);
   assert.equal(rankedYears(true)[0].year, 1975);
   renderReleaseHistogram();
   assert.ok(slideRoot.innerHTML.includes("1972"));
   assert.equal(slideRoot.innerHTML.split('class="bin"').length - 1, 4);
-  renderYearToDate("2026-07-19");
-  assert.ok(slideRoot.innerHTML.includes(">200<"));
-  assert.ok(slideRoot.innerHTML.includes(">3<"));
-  renderYearToDate("2024-12-31");
-  assert.ok(slideRoot.innerHTML.includes(">366<"));
   renderStarHistogram("2026-07-19");
   assert.ok(slideRoot.innerHTML.includes("2 ratings"));
   assert.ok(slideRoot.innerHTML.includes("2.75"));
@@ -76,7 +84,7 @@ vm.runInContext(read("script.js").split("// Start the frame.")[0] + `
   assert.ok(slideRoot.innerHTML.includes("3<small>h</small> 20<small>m"));
   assert.ok(slideRoot.innerHTML.includes("Missing runtimes for 1"));
 `, context);
-console.log("Six standalone modes, dates, ratings, runtime and release-year rankings passed.");
+console.log("Five standalone modes, dates, ratings, runtime and release-year rankings passed.");
 
 import {feedLists, readList, directory, listData} from "./lists.mjs";
 const base = "https://letterboxd.com/henry_johnston/";
@@ -100,12 +108,12 @@ pages.clear();
 const feed = feedLists("<link>" + url + "</link><link>https://example.org/list/2027/</link>");
 assert.deepEqual(feed, [url]);
 pages.set(url, page("2027", 3, film("FirstFilm", 8) + film("SecondFilm", 10) + '<a rel="next" href="' + url + 'page/2/">Next</a>'));
-pages.set(url + "page/2/", page("2027",3,film("Unrated", 0)));
+pages.set(url + "page/2/", page("2027",3,film("ThirdFilm", 9)));
 const snapshot = JSON.parse(read("data/letterboxd-export.json"));
 const created = await listData(snapshot, [], feed);
 assert.equal(created.yearIds["2027"], id);
 assert.deepEqual(created.yearLists["2027"].map(item => item.position), [1,2,3]);
-assert.deepEqual(created.yearLists["2027"].map(item => item.rating), [4,5,null]);
+assert.deepEqual(created.yearLists["2027"].map(item => item.rating), [4,5,4.5]);
 pages.set(url, page("2027", 2, film("SecondFilm", 4) + film("NewFilm", 6)));
 const edited = await listData(snapshot, [], feed);
 assert.deepEqual(edited.yearLists["2027"].map(item => item.title), ["SecondFilm","NewFilm"]);
@@ -127,7 +135,8 @@ vm.runInContext(`
   assert.ok(slideRoot.innerHTML.indexOf("FirstFilm") < slideRoot.innerHTML.indexOf("SecondFilm"));
   retainLists(edited, created);
   data = edited;
-  assert.equal(rankedYears(true).find(row => row.year === 2027).average, 2.5);
+  assert.ok(!rankedYears(true).some(row => row.year === 2027));
+  assert.ok(!rankedYears(false).some(row => row.year === 2027));
   renderYearRecap("2027");
   assert.ok(!slideRoot.innerHTML.includes("FirstFilm"));
   retainLists(outage, edited);
@@ -135,11 +144,6 @@ vm.runInContext(`
   retainLists(renamed, outage);
   assert.ok(!renamed.yearLists["2027"]);
   data = renamed;
-  settings.modes = {"list:https://boxd.it/NewYear":true};
-  buildSlideQueue();
-  assert.equal(slideQueue.length, 1);
-  showSlide(0);
-  assert.ok(slideRoot.innerHTML.includes("Collection"));
   const deleted = { yearIds:{}, lists:[], removedLists:["https://boxd.it/NewYear"] };
   retainLists(deleted, renamed);
   assert.ok(!deleted.lists.some(list => list.name === "Collection"));

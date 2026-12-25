@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { feedLists, listData } from "../lists.mjs";
-import { addRuntimes } from "../runtimes.mjs";
+import { addRuntimes, attachKnownRuntimes } from "../runtimes.mjs";
 import path from "node:path";
 
 const USERNAME =
@@ -1104,6 +1104,10 @@ export default async function handler(
         addRuntimes(combinedDiary, today)
       ]);
 
+
+    attachKnownRuntimes(movies);
+    attachKnownRuntimes([...catalog.top100, ...Object.values(catalog.yearLists).flat(),
+      ...catalog.lists.flatMap(list => list.items)]);
 
     res.setHeader(
       "Cache-Control",
