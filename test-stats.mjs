@@ -216,29 +216,39 @@ vm.runInContext(`
   const oldRandom = Math.random;
   const testFilms = [1, 2, 3, 4].map(position => ({title:"Film " + position, year:2020, position}));
   data = {top100:testFilms, yearAgoToday:testFilms.slice(0,1), favorites:[], yearLists:{"2020":testFilms}};
-  settings.modes = {facts:true, top100:true, watchTime:true, favorites:true};
+  settings.modes = {facts:true, yearAgoToday:true, top100:true, watchTime:true, favorites:true};
   settings.playback = "mode";
   buildSlideQueue();
-  assert.equal(modePools.length, 3);
+  assert.equal(modePools.length, 4);
   assert.equal(allSlides.length, 8);
   // Sample one midpoint per equal interval. The single Watch Time slide and
-  // the four Top 100 slides each get one third of the mode draws.
+  // the four Top 100 slides each get one quarter of the mode draws.
   function draw(first, second) {
     const values = [first, second];
     Math.random = () => values.shift();
     return selectSlide();
   }
-  assert.equal(draw(1/6, .5).type, "watchTime");
-  assert.equal(draw(.5, .1).type, "factsOverview");
-  assert.equal(draw(.5, .5).type, "factsActivity");
-  assert.equal(draw(.5, .9).type, "yearAgoToday");
-  assert.equal(draw(5/6, .9).item.position, 4);
+  assert.equal(draw(1/8, .5).type, "watchTime");
+  assert.equal(draw(3/8, .1).type, "factsOverview");
+  assert.equal(draw(3/8, .9).type, "factsActivity");
+  assert.equal(draw(5/8, .9).type, "yearAgoToday");
+  assert.equal(draw(7/8, .9).item.position, 4);
   settings.playback = "slide";
   buildSlideQueue();
   const draws = Array.from({length:8}, (_,i) => draw((i+.5)/8));
   assert.equal(new Set(draws).size, 8);
   assert.equal(draws.filter(s => s.type === "top100").length, 4);
   assert.equal(draws.filter(s => s.type === "watchTime").length, 1);
+  for (const playback of ["rotation", "mode", "slide"]) {
+    settings.playback = playback;
+    settings.modes = {facts:true};
+    buildSlideQueue();
+    assert.ok(allSlides.every(s => s.type.startsWith("facts")));
+    settings.modes = {yearAgoToday:true};
+    buildSlideQueue();
+    assert.equal(allSlides.length, 1);
+    assert.equal(allSlides[0].type, "yearAgoToday");
+  }
   settings.modes = {top100:true};
   Math.random = () => .99;
   buildSlideQueue();

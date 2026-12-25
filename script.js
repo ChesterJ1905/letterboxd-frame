@@ -9,6 +9,7 @@ const DEFAULT_SETTINGS = {
     bestYears: true,
     worstYears: true,
     facts: true,
+    yearAgoToday: true,
     topRated: true,
     recent: true,
     favorites: false,
@@ -81,6 +82,9 @@ function loadSettings() {
       saved.backgroundColor1 = saved.backgroundColor;
     }
 
+    if (saved.modes && saved.modes.yearAgoToday === undefined) {
+      saved.modes.yearAgoToday = saved.modes.facts ?? DEFAULT_SETTINGS.modes.yearAgoToday;
+    }
     return Object.assign({}, DEFAULT_SETTINGS, saved, {
       modes: Object.assign(
         {},
@@ -460,7 +464,7 @@ function buildSlideQueue() {
   }
   add("facts", "factsOverview");
   add("facts", "factsActivity");
-  add("facts", "yearAgoToday", getList("yearAgoToday"));
+  add("yearAgoToday", "yearAgoToday", getList("yearAgoToday"));
   add("topRated", "topRated", getList("topRated"));
   if (movies.some(movie => movie.poster)) add("recent", "recent");
   add("favorites", "favorite", getList("favorites"));
@@ -726,10 +730,6 @@ function thisYearsDiary(today) {
   return (data.diary || []).filter(e => e.watchedDate >= start && e.watchedDate <= today);
 }
 
-function diaryNote(today) {
-  return data.gapYears?.includes(Number(today.slice(0, 4))) ? " · Partial diary" : "";
-}
-
 // Older cached watches can outlive the feed that supplied their movie link.
 function restoreRuntimes(source) {
   const byLink = new Map(), byFilm = new Map();
@@ -783,7 +783,7 @@ function renderStarHistogram(today = frameToday()) {
   const peak = Math.max(1, ...bins);
   slideRoot.innerHTML = `
     <section class="stats-view">
-      <h2>Star ratings · ${today.slice(0, 4)}${diaryNote(today)}</h2>
+      <h2>Star ratings · ${today.slice(0, 4)}</h2>
       <p>${count ? count + " ratings · " + (stars / count).toFixed(2) + " ★ average" : "No ratings yet"}</p>
       <div class="histogram star-bins">
         ${bins.map((n, i) => `
